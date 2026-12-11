@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!--
+      Release-only privacy guarantees, enforced at manifest-merge time:
+      the shipped app must not be able to reach the network and must not
+      expose the advertising ID. Both would otherwise be merged in by
+      dependencies (Play Billing pulls INTERNET; play-services can pull
+      AD_ID). Debug builds keep INTERNET (src/debug) for hot reload.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove"/>
+    <!-- home_widget merges this for its background-callback feature, which
+         we don't use — the widget only updates while the app runs. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove"/>
+</manifest>
