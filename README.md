@@ -61,7 +61,7 @@ flutter run --release --dart-define=DEMO_DATA=true # demo data for screenshots
 
 ```powershell
 flutter analyze   # clean
-flutter test      # 36 tests: cycle math, renewal calendar, reminders,
+flutter test      # 134 tests: cycle math, renewal calendar, reminders,
                   # backup codec, add-form widget validation
 ```
 
