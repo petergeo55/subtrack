@@ -31,7 +31,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  static const _developer = 'Peter George · Mazen Ahmed';
+  static const _developer = 'Peter George';
   static const _contactEmail = 'peter.george1357@gmail.com';
 
   bool? _notificationsEnabled;
