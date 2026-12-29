@@ -8,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/money.dart';
 import '../../domain/logic/insights.dart';
 import '../../providers.dart';
+import '../widgets/chart_axis.dart';
 import '../widgets/common.dart';
 import '../widgets/premium_sheet.dart';
 
@@ -28,11 +29,21 @@ class InsightsScreen extends ConsumerWidget {
     final byCategory = ref.watch(categorySpendProvider);
     final savings = ref.watch(savingsHintProvider);
     final premium = ref.watch(premiumServiceProvider);
-    final subs = ref.watch(subscriptionsProvider).value ?? const [];
+    final data = ref.watch(subscriptionsProvider);
+    final prices = ref.watch(trendPricesProvider);
+    if (data.asData == null || prices.asData == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(l10n.spendingInsights)),
+        body: data.hasError || prices.hasError
+            ? Center(child: Text(l10n.genericError))
+            : const Padding(padding: EdgeInsets.all(16), child: SkeletonCard()),
+      );
+    }
+    final subs = data.requireValue;
 
     if (subs.isEmpty) {
       return Scaffold(
-        appBar: AppBar(title: Text(l10n.spendingInsights), centerTitle: true),
+        appBar: AppBar(title: Text(l10n.spendingInsights)),
         body: EmptyState(
           icon: Icons.insights_outlined,
           title: l10n.emptyListTitle,
@@ -48,7 +59,7 @@ class InsightsScreen extends ConsumerWidget {
     final deltaPct = _monthDelta(trend);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.spendingInsights), centerTitle: true),
+      appBar: AppBar(title: Text(l10n.spendingInsights)),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
@@ -115,8 +126,14 @@ class _AverageCard extends StatelessWidget {
     final l10n = context.l10n;
     final colors = context.appColors;
     final scheme = Theme.of(context).colorScheme;
-    final down = (deltaPct ?? 0) <= 0;
-    final deltaColor = down ? colors.success : colors.warning;
+    final delta = deltaPct?.toStringAsFixed(1) ?? '';
+    final flat = delta == '0.0' || delta == '-0.0';
+    final down = (deltaPct ?? 0) < 0;
+    final deltaColor = flat
+        ? scheme.onSurfaceVariant
+        : down
+        ? colors.success
+        : colors.warning;
 
     return Card(
       child: Padding(
@@ -131,24 +148,23 @@ class _AverageCard extends StatelessWidget {
               ).textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 4),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(
-                  Money.format(avgMinor, currency),
-                  style: Theme.of(
-                    context,
-                  ).textTheme.headlineLarge?.merge(Money.tabular),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  l10n.perMonthShort,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
+            Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: Money.format(avgMinor, currency),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.headlineLarge?.merge(Money.tabular),
                   ),
-                ),
-              ],
+                  TextSpan(
+                    text: ' ${l10n.perMonthShort}',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
             ),
             if (deltaPct != null) ...[
               const SizedBox(height: 12),
@@ -165,7 +181,11 @@ class _AverageCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      down ? Icons.trending_down : Icons.trending_up,
+                      flat
+                          ? Icons.trending_flat
+                          : down
+                          ? Icons.trending_down
+                          : Icons.trending_up,
                       size: 18,
                       color: deltaColor,
                     ),
@@ -173,7 +193,7 @@ class _AverageCard extends StatelessWidget {
                     Flexible(
                       child: Text(
                         l10n.vsLastMonth(
-                          '${deltaPct! >= 0 ? '+' : ''}${deltaPct!.toStringAsFixed(1)}%',
+                          ltr(flat ? '0%' : '${down ? '' : '+'}$delta%'),
                         ),
                         style: Theme.of(
                           context,
@@ -256,6 +276,8 @@ class _SavedCard extends StatelessWidget {
                     Expanded(
                       child: Text(
                         item.subscription.name,
+                        textDirection: nameDirection(item.subscription.name),
+                        textAlign: startAlign(context),
                         style: Theme.of(context).textTheme.titleSmall,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -298,8 +320,8 @@ class _TrendsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
-    final locale = Localizations.localeOf(context).toString();
     final maxVal = trend.fold(0.0, (a, m) => m.minor > a ? m.minor : a);
+    final axis = niceAxis(0, maxVal / 100);
 
     return Card(
       child: Padding(
@@ -325,9 +347,12 @@ class _TrendsCard extends StatelessWidget {
                     )
                   : BarChart(
                       BarChartData(
-                        maxY: maxVal / 100 * 1.2,
+                        // Equal month slots, as monthTitles expects.
+                        alignment: BarChartAlignment.spaceAround,
+                        maxY: axis.max,
                         gridData: FlGridData(
                           show: true,
+                          horizontalInterval: axis.step,
                           drawVerticalLine: false,
                           getDrawingHorizontalLine: (_) => FlLine(
                             color: scheme.outlineVariant.withValues(alpha: 0.5),
@@ -342,33 +367,10 @@ class _TrendsCard extends StatelessWidget {
                           rightTitles: const AxisTitles(
                             sideTitles: SideTitles(showTitles: false),
                           ),
-                          leftTitles: const AxisTitles(
-                            sideTitles: SideTitles(showTitles: false),
-                          ),
-                          bottomTitles: AxisTitles(
-                            sideTitles: SideTitles(
-                              showTitles: true,
-                              interval: (trend.length / 6).ceilToDouble(),
-                              getTitlesWidget: (v, _) {
-                                final i = v.toInt();
-                                if (i < 0 || i >= trend.length) {
-                                  return const SizedBox.shrink();
-                                }
-                                final m = trend[i];
-                                return Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: Text(
-                                    DateFormat.MMM(
-                                      locale,
-                                    ).format(DateTime(m.year, m.month)),
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.labelSmall,
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
+                          leftTitles: moneyTitles(context, axis.step, currency),
+                          bottomTitles: monthTitles(context, [
+                            for (final m in trend) DateTime(m.year, m.month),
+                          ]),
                         ),
                         borderData: FlBorderData(show: false),
                         barTouchData: BarTouchData(
@@ -453,11 +455,14 @@ class _ForecastCard extends StatelessWidget {
                 ],
               ),
             ),
-            Text(
-              Money.format(forecast.totalMinor, currency),
-              style: Theme.of(context).textTheme.titleLarge
-                  ?.copyWith(color: scheme.primary)
-                  .merge(Money.tabular),
+            const SizedBox(width: 8),
+            RowEnd(
+              child: Text(
+                Money.format(forecast.totalMinor, currency),
+                style: Theme.of(context).textTheme.titleLarge
+                    ?.copyWith(color: scheme.primary)
+                    .merge(Money.tabular),
+              ),
             ),
           ],
         ),
@@ -551,13 +556,15 @@ class _CategoryAnalysisCard extends StatelessWidget {
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: s.category.accent.withValues(alpha: 0.15),
+                      color: s.category
+                          .accentIn(context)
+                          .withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Icon(
                       s.category.icon,
                       size: 18,
-                      color: s.category.accent,
+                      color: s.category.accentIn(context),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -567,11 +574,14 @@ class _CategoryAnalysisCard extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                   ),
-                  Text(
-                    Money.format(s.minor, currency),
-                    style: Theme.of(
-                      context,
-                    ).textTheme.titleSmall?.merge(Money.tabular),
+                  const SizedBox(width: 8),
+                  RowEnd(
+                    child: Text(
+                      Money.format(s.minor, currency),
+                      style: Theme.of(
+                        context,
+                      ).textTheme.titleSmall?.merge(Money.tabular),
+                    ),
                   ),
                 ],
               ),
@@ -581,7 +591,7 @@ class _CategoryAnalysisCard extends StatelessWidget {
                 child: LinearProgressIndicator(
                   value: s.share,
                   minHeight: 8,
-                  color: s.category.accent,
+                  color: s.category.accentIn(context),
                 ),
               ),
               const SizedBox(height: 4),

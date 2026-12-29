@@ -4,11 +4,11 @@ import 'package:flutter_riverpod/legacy.dart';
 
 import '../../core/l10n_ext.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/dates.dart';
 import '../../core/utils/money.dart';
 import '../../domain/logic/renewal_calc.dart';
 import '../../domain/models/subscription.dart';
 import '../../providers.dart';
-import '../dashboard/dashboard_screen.dart' show formatShortDate;
 import '../widgets/common.dart';
 import 'add_edit_screen.dart';
 import 'details_screen.dart';
@@ -31,7 +31,7 @@ class SubscriptionsScreen extends ConsumerWidget {
     final sort = ref.watch(_sortProvider);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.appTitle), centerTitle: true),
+      appBar: AppBar(title: Text(l10n.navSubscriptions)),
       floatingActionButton: FloatingActionButton(
         heroTag: 'add-subscription-fab',
         onPressed: () => AddEditScreen.push(context),
@@ -50,7 +50,7 @@ class SubscriptionsScreen extends ConsumerWidget {
         error: (e, _) => EmptyState(
           icon: Icons.error_outline,
           title: l10n.genericError,
-          body: '$e',
+          body: l10n.loadFailed,
         ),
         data: (all) {
           var list = all
@@ -60,14 +60,17 @@ class SubscriptionsScreen extends ConsumerWidget {
             final q = query.trim().toLowerCase();
             list = list.where((s) => s.name.toLowerCase().contains(q)).toList();
           }
-          final now = DateTime.now();
+          final now = ref.watch(todayProvider);
           switch (sort) {
             case _SortBy.name:
               list.sort(
                 (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
               );
             case _SortBy.price:
-              list.sort((b, a) => a.priceMinor.compareTo(b.priceMinor));
+              final fx = ref.watch(fxConverterProvider);
+              double price(Subscription s) =>
+                  fx.toDisplayMinor(s.priceMinor, s.currencyCode).minor;
+              list.sort((a, b) => price(b).compareTo(price(a)));
             case _SortBy.renewal:
               list.sort(
                 (a, b) =>
@@ -102,15 +105,20 @@ class SubscriptionsScreen extends ConsumerWidget {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        l10n.activeSubscriptions,
-                        style: Theme.of(context).textTheme.headlineMedium,
-                      ),
+                      child: Text(switch (filter) {
+                        SubStatus.active => l10n.activeSubscriptions,
+                        SubStatus.paused => l10n.filterPaused,
+                        SubStatus.archived => l10n.filterArchived,
+                        null => l10n.filterAll,
+                      }, style: Theme.of(context).textTheme.headlineMedium),
                     ),
-                    Text(
-                      l10n.subscriptionCount(list.length),
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    const SizedBox(width: 8),
+                    RowEnd(
+                      child: Text(
+                        l10n.subscriptionCount(list.length),
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ],
@@ -179,7 +187,7 @@ class _FilterButton extends ConsumerWidget {
         color: Theme.of(context).colorScheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(12),
         child: PopupMenuButton<void>(
-          tooltip: l10n.filterAll,
+          tooltip: l10n.filterAndSort,
           icon: const Icon(Icons.tune),
           itemBuilder: (context) => [
             CheckedPopupMenuItem(
@@ -276,6 +284,7 @@ class _SubscriptionCard extends ConsumerWidget {
                     children: [
                       Text(
                         sub.name,
+                        textDirection: nameDirection(sub.name),
                         style: Theme.of(context).textTheme.titleMedium,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -293,26 +302,28 @@ class _SubscriptionCard extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      Money.format(sub.priceMinor, sub.currencyCode),
-                      style: Theme.of(
-                        context,
-                      ).textTheme.titleLarge?.merge(Money.tabular),
-                    ),
-                    ConvertedHint(sub: sub),
-                    const SizedBox(height: 4),
-                    if (sub.inTrial(now))
-                      StatusChip(
-                        label: l10n.trialBadge,
-                        background: context.appColors.warningContainer,
-                        foreground: context.appColors.onWarningContainer,
-                      )
-                    else
-                      StatusChip(label: sub.cycle.label(l10n)),
-                  ],
+                RowEnd(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        Money.format(sub.priceMinor, sub.currencyCode),
+                        style: Theme.of(
+                          context,
+                        ).textTheme.titleLarge?.merge(Money.tabular),
+                      ),
+                      ConvertedHint(sub: sub),
+                      const SizedBox(height: 4),
+                      if (sub.inTrial(now))
+                        StatusChip(
+                          label: l10n.trialBadge,
+                          background: context.appColors.warningContainer,
+                          foreground: context.appColors.onWarningContainer,
+                        )
+                      else
+                        StatusChip(label: sub.cycle.label(l10n)),
+                    ],
+                  ),
                 ),
               ],
             ),

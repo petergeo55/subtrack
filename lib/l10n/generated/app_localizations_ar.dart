@@ -1,3 +1,5 @@
+// ignore_for_file: text_direction_code_point_in_literal, text_direction_code_point_in_comment
+
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
 import 'app_localizations.dart';
@@ -88,6 +90,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get activeSubscriptions => 'الاشتراكات النشطة';
 
   @override
+  String get searchCurrencies => 'ابحث عن عملة...';
+
+  @override
   String get searchHint => 'ابحث في الاشتراكات...';
 
   @override
@@ -117,6 +122,9 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get searchNoResults => 'لا نتائج تطابق بحثك';
+
+  @override
+  String get filterAndSort => 'التصفية والترتيب';
 
   @override
   String get filterAll => 'الكل';
@@ -207,10 +215,33 @@ class AppLocalizationsAr extends AppLocalizations {
   String get paymentMethodHint => 'مثال: فيزا •••• 4242';
 
   @override
+  String textTooLong(int max) {
+    return 'استخدم $max حرفًا على الأكثر.';
+  }
+
+  @override
   String get notes => 'ملاحظات (اختياري)';
 
   @override
   String get notesHint => 'أضف أي تفاصيل أو روابط...';
+
+  @override
+  String get colorRed => 'أحمر';
+
+  @override
+  String get colorGold => 'ذهبي';
+
+  @override
+  String get colorGreen => 'أخضر';
+
+  @override
+  String get colorBlue => 'أزرق';
+
+  @override
+  String get colorPurple => 'بنفسجي';
+
+  @override
+  String get colorPink => 'وردي';
 
   @override
   String get colorIndicator => 'لون مميز';
@@ -262,6 +293,9 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String get subscriptionDetails => 'تفاصيل الاشتراك';
+
+  @override
   String get details => 'التفاصيل';
 
   @override
@@ -307,7 +341,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String deleteConfirmBody(String name) {
-    return 'سيتم حذف \"$name\" وسجله بالكامل. لا يمكن التراجع عن هذا.';
+    return 'سيتم حذف \"⁨$name⁩\" وسجله بالكامل. لا يمكن التراجع عن هذا.';
   }
 
   @override
@@ -378,11 +412,11 @@ class AppLocalizationsAr extends AppLocalizations {
       count,
       locale: localeName,
       other:
-          'لديك $count خدمة متداخلة في فئة $category. دمجها قد يوفر لك $amount شهرياً.',
+          'لديك $count خدمة متداخلة في فئة $category. دمجها قد يوفر لك ⁨$amount⁩ شهرياً.',
       few:
-          'لديك $count خدمات متداخلة في فئة $category. دمجها قد يوفر لك $amount شهرياً.',
+          'لديك $count خدمات متداخلة في فئة $category. دمجها قد يوفر لك ⁨$amount⁩ شهرياً.',
       two:
-          'لديك خدمتان متداخلتان في فئة $category. دمجهما قد يوفر لك $amount شهرياً.',
+          'لديك خدمتان متداخلتان في فئة $category. دمجهما قد يوفر لك ⁨$amount⁩ شهرياً.',
     );
     return '$_temp0';
   }
@@ -424,9 +458,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settingsTitle => 'الإعدادات';
 
   @override
-  String get settingsSubtitle => 'إدارة تفضيلاتك وإعدادات التطبيق.';
-
-  @override
   String get appearanceSection => 'المظهر';
 
   @override
@@ -448,7 +479,19 @@ class AppLocalizationsAr extends AppLocalizations {
   String get defaultCurrency => 'العملة الافتراضية';
 
   @override
+  String get currencyChangeWarning =>
+      'تغيير العملة يمسح أسعار الصرف اليدوية ويوقف الميزانية الحالية.';
+
+  @override
+  String get privateReminder => 'افتح Subtrack للاطلاع على التفاصيل.';
+
+  @override
   String get exchangeRates => 'أسعار الصرف';
+
+  @override
+  String exchangeRatesEmpty(String currency) {
+    return 'كل اشتراكاتك بعملة $currency. أي اشتراك بعملة أخرى سيظهر هنا لتحدد سعر صرفه.';
+  }
 
   @override
   String get exchangeRatesSubtitle => 'أسعار يدوية لدمج العملات';
@@ -457,9 +500,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String exchangeRateHint(String code) {
     return '1 $code =';
   }
-
-  @override
-  String get firstDayOfMonth => 'أول يوم في الشهر';
 
   @override
   String get monthlyBudget => 'الميزانية الشهرية';
@@ -476,12 +516,12 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String budgetRemaining(String amount) {
-    return 'باقٍ $amount هذا الشهر';
+    return 'باقٍ ⁨$amount⁩ هذا الشهر';
   }
 
   @override
   String budgetOverBy(String amount) {
-    return 'تجاوزت الميزانية بـ $amount';
+    return 'تجاوزت الميزانية بـ ⁨$amount⁩';
   }
 
   @override
@@ -508,14 +548,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get monthlySummary => 'الملخص الشهري';
 
   @override
-  String get monthlySummarySubtitle => 'ملخص أول الشهر لما أنفقته';
+  String get monthlySummarySubtitle => 'تقدير شهري لتكلفة اشتراكاتك النشطة';
 
   @override
-  String get notifSummaryTitle => 'اشتراكات الشهر الماضي';
+  String get notifSummaryTitle => 'التكلفة الشهرية التقديرية';
 
   @override
   String notifSummaryBody(String amount) {
-    return 'أنفقت $amount على الاشتراكات.';
+    return 'تبلغ تكلفة اشتراكاتك حوالي ⁨$amount⁩ شهريًا.';
   }
 
   @override
@@ -550,7 +590,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get importConfirmBody =>
-      'استيراد نسخة احتياطية سيستبدل كل الاشتراكات والإعدادات الحالية في التطبيق.';
+      'يستبدل الاستيراد اشتراكاتك وإعداداتك. إذا تغيّرت عملة العرض، ستُمسح أسعار الصرف اليدوية.';
 
   @override
   String get importDone => 'تمت استعادة النسخة الاحتياطية';
@@ -608,11 +648,24 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String buyPremiumFor(String price) {
-    return 'الترقية مقابل $price';
+    return 'الترقية مقابل ⁨$price⁩';
   }
 
   @override
   String get restorePurchases => 'استعادة المشتريات';
+
+  @override
+  String get purchaseFailed => 'عملية الشراء لم تتم. حاول مرة أخرى.';
+
+  @override
+  String get restoreNothing => 'لا توجد مشتريات سابقة على حساب Google هذا.';
+
+  @override
+  String get restoreFailed => 'تعذّر الاتصال بـ Google Play. حاول لاحقًا.';
+
+  @override
+  String get purchaseWaiting =>
+      'الدفع لا يزال معلّقًا. سيتم تفعيل Premium عندما يؤكده Google Play.';
 
   @override
   String get purchasePending => 'الشراء قيد المعالجة...';
@@ -646,7 +699,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String partnerOwesYou(String amount) {
-    return 'الشركاء مدينون لك بمبلغ $amount';
+    return 'الشركاء مدينون لك بمبلغ ⁨$amount⁩';
   }
 
   @override
@@ -669,7 +722,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get totalPaidSoFar => 'إجمالي ما دفعته';
 
   @override
-  String get exportFailed => 'تعذّر إنشاء التقرير';
+  String get exportFailed => 'تعذّر تصدير الملف';
 
   @override
   String get exportPdf => 'تصدير تقرير PDF';
@@ -762,17 +815,17 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String notifTitleToday(String name) {
-    return '$name يتجدد اليوم';
+    return '⁨$name⁩ يتجدد اليوم';
   }
 
   @override
   String notifTitleUpcoming(String name) {
-    return '$name يتجدد قريباً';
+    return '⁨$name⁩ يتجدد قريباً';
   }
 
   @override
   String notifBodyToday(String price) {
-    return 'سيتم خصم $price اليوم.';
+    return 'سيتم خصم ⁨$price⁩ اليوم.';
   }
 
   @override
@@ -786,7 +839,7 @@ class AppLocalizationsAr extends AppLocalizations {
       two: 'يومين',
       one: 'يوم واحد',
     );
-    return '$price خلال $_temp0 — $date.';
+    return '⁨$price⁩ خلال $_temp0 — $date.';
   }
 
   @override
@@ -803,12 +856,12 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String notifTrialTitle(String name) {
-    return '$name: التجربة على وشك الانتهاء!';
+    return '⁨$name⁩: التجربة على وشك الانتهاء!';
   }
 
   @override
   String notifTrialBody(String price, String date) {
-    return 'سيتم خصم $price يوم $date. ألغِ الآن إذا لم ترغب في الاستمرار.';
+    return 'سيتم خصم ⁨$price⁩ يوم $date. ألغِ الآن إذا لم ترغب في الاستمرار.';
   }
 
   @override
@@ -816,7 +869,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String priceIncreaseBody(String name, String monthly, String yearly) {
-    return '$name زاد $monthly شهرياً — أي $yearly زيادة في السنة.';
+    return '⁨$name⁩ زاد ⁨$monthly⁩ شهرياً — أي ⁨$yearly⁩ زيادة في السنة.';
   }
 
   @override
@@ -880,6 +933,22 @@ class AppLocalizationsAr extends AppLocalizations {
   String get pinWrong => 'رقم غير صحيح، حاول مرة أخرى';
 
   @override
+  String pinTooManyAttempts(String time) {
+    return 'محاولات خاطئة كثيرة. حاول مرة أخرى بعد $time.';
+  }
+
+  @override
+  String get pinUseBiometric => 'الفتح بالبصمة أو الوجه';
+
+  @override
+  String get pinDeleteDigit => 'حذف آخر رقم';
+
+  @override
+  String pinDigitsEntered(int count, int total) {
+    return 'تم إدخال $count من $total أرقام';
+  }
+
+  @override
   String get pinMismatch => 'الرقمان غير متطابقان، حاول مرة أخرى';
 
   @override
@@ -896,6 +965,15 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get retry => 'إعادة المحاولة';
+
+  @override
+  String get discardChanges => 'هل تريد تجاهل التغييرات؟';
+
+  @override
+  String get editPartner => 'تعديل الشريك';
+
+  @override
+  String get loadFailed => 'تعذّر تحميل بياناتك. حاول مرة أخرى.';
 
   @override
   String get genericError => 'حدث خطأ ما';

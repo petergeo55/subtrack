@@ -35,7 +35,100 @@ Future<void> _scrollToTop(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+// setSurfaceSize would leave MediaQuery at 800 x 600.
+void _screen(WidgetTester tester, Size size) {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+}
+
 void main() {
+  testWidgets('emoji service names respect the backup and DB limit', (
+    tester,
+  ) async {
+    await tester.pumpWidget(await _harness());
+    await tester.pumpAndSettle();
+    final field = find.widgetWithText(TextFormField, 'Service Name');
+    for (final value in [
+      '   ',
+      '\u{1f600}' * 61,
+      '  \u0645\u0635\u0631 ABC! \u{1f600}  ',
+    ]) {
+      await tester.enterText(field, value);
+      expect(
+        tester.state<FormFieldState<String>>(field).validate(),
+        value.contains('ABC'),
+      );
+    }
+  });
+
+  testWidgets('color buttons have accessible labels and selected state', (
+    tester,
+  ) async {
+    await tester.pumpWidget(await _harness());
+    await tester.pumpAndSettle();
+    final red = find.bySemanticsLabel('Red');
+    await _scrollTo(tester, find.text('Color Indicator'));
+    expect(red, findsOneWidget);
+    await tester.ensureVisible(red);
+    await tester.pumpAndSettle();
+    await tester.tap(red);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(red),
+      isSemantics(
+        label: 'Red',
+        isButton: true,
+        isSelected: true,
+        hasSelectedState: true,
+        hasTapAction: true,
+      ),
+    );
+  });
+
+  testWidgets('large type fits a narrow service form', (tester) async {
+    _screen(tester, const Size(320, 700));
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(await _harness());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('back confirms dirty fields and cancel keeps them', (
+    tester,
+  ) async {
+    await tester.pumpWidget(await _harness());
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'Amount'), '7');
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Discard changes?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('7'), findsOneWidget);
+  });
+  testWidgets('palette fits a narrow phone', (tester) async {
+    _screen(tester, const Size(320, 800));
+    await tester.pumpWidget(await _harness());
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('text that would break restore is flagged before saving', (
+    tester,
+  ) async {
+    await tester.pumpWidget(await _harness());
+    await tester.pumpAndSettle();
+    for (final label in ['Payment Method', 'Notes (Optional)']) {
+      final field = find.widgetWithText(TextFormField, label);
+      await tester.enterText(field, 'x' * 2001);
+      final state = tester.state<FormFieldState<String>>(field);
+      expect(state.validate(), isFalse);
+      await tester.enterText(field, 'x' * 2000);
+      expect(state.validate(), isTrue);
+    }
+  });
+
   testWidgets('empty form shows all validation errors on save', (tester) async {
     await tester.pumpWidget(await _harness());
     await tester.pumpAndSettle();

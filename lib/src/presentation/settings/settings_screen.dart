@@ -13,13 +13,15 @@ import '../../core/haptics.dart';
 import '../../core/l10n_ext.dart';
 import '../../core/utils/digits.dart';
 import '../../core/utils/money.dart';
-import '../../domain/logic/reminder_planner.dart';
 import '../../data/backup/backup_codec.dart';
+import '../../data/repositories/settings_repository.dart';
 import '../../providers.dart';
-import '../../services/notification_service.dart';
 import '../../services/pdf_report.dart';
+import '../lock/lock_gate.dart';
 import '../lock/pin_screen.dart';
+import '../widgets/common.dart';
 import '../widgets/premium_sheet.dart';
+import '../widgets/reminder_chips.dart';
 
 /// Settings (Stitch `settings` screen): appearance, finance, notifications,
 /// data import/export, language, premium.
@@ -34,13 +36,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   static const _developer = 'Peter George';
   static const _contactEmail = 'peter.george1357@gmail.com';
 
-  bool? _notificationsEnabled;
   String _versionLabel = '';
 
   @override
   void initState() {
     super.initState();
-    _refreshNotifState();
     _loadVersion();
   }
 
@@ -51,18 +51,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
-  Future<void> _refreshNotifState() async {
-    final enabled = await NotificationService.instance
-        .areNotificationsEnabled();
-    if (mounted) setState(() => _notificationsEnabled = enabled);
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final settings = ref.watch(settingsProvider);
     final premium = ref.watch(premiumServiceProvider);
-    final scheme = Theme.of(context).colorScheme;
 
     final themeLabel = switch (settings.themeMode) {
       ThemeMode.system => l10n.themeSystem,
@@ -75,23 +68,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _ => l10n.langSystem,
     };
 
+    final notificationsOff =
+        ref.watch(notificationsEnabledProvider).value == false;
+
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.appTitle)),
+      appBar: AppBar(title: Text(l10n.settingsTitle)),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
         children: [
-          Text(
-            l10n.settingsTitle,
-            style: Theme.of(context).textTheme.headlineLarge,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            l10n.settingsSubtitle,
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-          ),
-
           _SectionLabel(l10n.appearanceSection),
           _SettingsCard(
             children: [
@@ -107,7 +91,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _SectionLabel(l10n.securitySection),
           _SettingsCard(
             children: [
-              _LockSwitchTile(
+              _SettingsSwitchTile(
                 icon: Icons.lock_outline,
                 title: l10n.appLock,
                 subtitle: l10n.appLockSubtitle,
@@ -121,7 +105,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   subtitle: l10n.changePinSubtitle,
                   onTap: () => _changePin(context),
                 ),
-                _LockSwitchTile(
+                _SettingsSwitchTile(
                   icon: Icons.fingerprint,
                   title: l10n.biometricUnlock,
                   subtitle: l10n.biometricUnlockSubtitle,
@@ -174,34 +158,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ].join(' · '),
                 onTap: () => _pickReminderDefaults(context),
               ),
-              SwitchListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 6,
-                ),
-                secondary: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerHigh,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.summarize_outlined,
-                    size: 22,
-                    color: scheme.onSurface,
-                  ),
-                ),
-                title: Text(
-                  l10n.monthlySummary,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                subtitle: Text(
-                  l10n.monthlySummarySubtitle,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
+              _SettingsSwitchTile(
+                icon: Icons.summarize_outlined,
+                title: l10n.monthlySummary,
+                subtitle: l10n.monthlySummarySubtitle,
                 value: settings.monthlySummaryEnabled,
                 onChanged: (v) {
                   Haptics.tap();
@@ -210,26 +170,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       .update((s) => s.copyWith(monthlySummaryEnabled: v));
                 },
               ),
-              if (_notificationsEnabled == false)
-                ListTile(
-                  leading: Icon(
-                    Icons.notifications_off_outlined,
-                    color: scheme.error,
-                  ),
-                  title: Text(
-                    l10n.notifPermissionOff,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodyMedium?.copyWith(color: scheme.error),
-                  ),
-                  trailing: TextButton(
-                    onPressed: () async {
-                      await NotificationService.instance.requestPermission();
-                      _refreshNotifState();
-                    },
-                    child: Text(l10n.notifPermissionCta),
-                  ),
-                ),
+              if (notificationsOff) const NotificationWarning(),
             ],
           ),
 
@@ -284,13 +225,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 icon: Icons.info_outline,
                 title: l10n.aboutVersion,
                 subtitle: _versionLabel,
-                onTap: () {},
               ),
               _SettingsTile(
                 icon: Icons.person_outline,
                 title: l10n.aboutDeveloper,
                 subtitle: _developer,
-                onTap: () {},
               ),
               _SettingsTile(
                 icon: Icons.email_outlined,
@@ -317,7 +256,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   String _currencyLabel(String code) {
     final symbol = NumberFormat.simpleCurrency(name: code).currencySymbol;
-    return '$code ($symbol)';
+    return ltr('$code ($symbol)');
   }
 
   Future<void> _toggleAppLock(BuildContext context, bool enable) async {
@@ -333,8 +272,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           .update((s) => s.copyWith(appLockEnabled: true));
     } else {
       // Turning the lock off is a protected action: prove the PIN first.
-      final ok = await PinFlowScreen.verify(context);
-      if (ok == null) return;
+      if (pins.hasPin && await PinFlowScreen.verify(context) == null) return;
       await pins.clear();
       await ref
           .read(settingsProvider.notifier)
@@ -350,11 +288,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _changePin(BuildContext context) async {
     Haptics.tap();
     // Prove the old PIN, then capture a new one.
-    final ok = await PinFlowScreen.verify(context);
-    if (ok == null || !context.mounted) return;
+    final pins = ref.read(pinServiceProvider);
+    if (pins.hasPin && await PinFlowScreen.verify(context) == null) return;
+    if (!context.mounted) return;
     final pin = await PinFlowScreen.create(context);
     if (pin == null) return;
-    await ref.read(pinServiceProvider).setPin(pin);
+    if (!pins.hasPin) ref.read(unlockedProvider.notifier).unlock();
+    await pins.setPin(pin);
     if (context.mounted) {
       Haptics.success();
       ScaffoldMessenger.of(
@@ -398,11 +338,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final l10n = context.l10n;
     final settings = ref.read(settingsProvider);
     final currency = settings.displayCurrency;
-    final controller = TextEditingController(
-      text: settings.monthlyBudgetMinor > 0
-          ? (settings.monthlyBudgetMinor / 100).toStringAsFixed(2)
-          : '',
-    );
+    var amount = settings.monthlyBudgetMinor > 0
+        ? (settings.monthlyBudgetMinor / 100).toStringAsFixed(2)
+        : '';
 
     // -1 = cancel, 0 = turn off, >0 = new budget in minor units.
     final result = await showDialog<int>(
@@ -418,8 +356,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 16),
-            TextField(
-              controller: controller,
+            TextFormField(
+              initialValue: amount,
+              onChanged: (value) => amount = value,
               autofocus: true,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
@@ -444,9 +383,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           FilledButton(
             onPressed: () {
-              final raw = normalizeDigits(controller.text).trim();
+              final raw = normalizeDigits(amount).trim();
               final major = double.tryParse(raw);
-              if (major == null || major <= 0) {
+              if (major == null ||
+                  !major.isFinite ||
+                  major < 0.01 ||
+                  major * 100 > AppSettings.maxBudgetMinor) {
+                _showResult(l10n.amountInvalid);
                 Navigator.of(context).pop(-1);
                 return;
               }
@@ -544,11 +487,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => const _CurrencyPicker(),
+      builder: (_) =>
+          _CurrencyPicker(current: ref.read(settingsProvider).displayCurrency),
     );
-    if (code != null) {
+    if (code != null &&
+        context.mounted &&
+        code != ref.read(settingsProvider).displayCurrency) {
+      final l10n = context.l10n;
+      final confirmed = await confirmDialog(
+        context,
+        l10n.defaultCurrency,
+        l10n.currencyChangeWarning,
+      );
+      if (!confirmed || !mounted) return;
       Haptics.tap();
-      ref
+      await ref
           .read(settingsProvider.notifier)
           .update((s) => s.copyWith(displayCurrency: code));
     }
@@ -560,64 +513,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return t.format(context);
   }
 
-  /// Number-pad dialog for a Premium custom "days before" offset.
-  Future<int?> _askCustomDays(BuildContext context) async {
-    final l10n = context.l10n;
-    final controller = TextEditingController();
-    String? error;
-
-    return showDialog<int>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text(l10n.customReminderTitle),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            inputFormatters: [EasternDigitFormatter()],
-            decoration: InputDecoration(
-              labelText: l10n.customReminderLabel(
-                ReminderPlanner.maxOffsetDays,
-              ),
-              errorText: error,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              onPressed: () {
-                final n = int.tryParse(normalizeDigits(controller.text));
-                if (n == null || n < 1 || n > ReminderPlanner.maxOffsetDays) {
-                  setDialogState(
-                    () => error = l10n.customReminderLabel(
-                      ReminderPlanner.maxOffsetDays,
-                    ),
-                  );
-                  return;
-                }
-                Navigator.of(context).pop(n);
-              },
-              child: Text(l10n.confirm),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Future<void> _pickReminderDefaults(BuildContext context) async {
     final l10n = context.l10n;
     final settings = ref.read(settingsProvider);
     final premium = ref.read(premiumServiceProvider);
-    final days = {...settings.defaultReminderDays};
+    var days = {...settings.defaultReminderDays};
     var sameDay = settings.defaultRemindSameDay;
     var hour = settings.reminderHour;
-
-    const presets = [1, 3, 7];
 
     await showModalBottomSheet<void>(
       context: context,
@@ -625,14 +527,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       useSafeArea: true,
       builder: (context) => StatefulBuilder(
         builder: (context, setSheetState) {
-          // Anything outside the free presets is a Premium custom offset.
-          final custom = days.where((d) => !presets.contains(d)).toList()
-            ..sort();
           final scheme = Theme.of(context).colorScheme;
-
-          Color chipText(bool selected) =>
-              selected ? Colors.white : scheme.onSurface;
-
           return SingleChildScrollView(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
@@ -645,55 +540,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final d in presets)
-                        FilterChip(
-                          label: Text(l10n.reminderDaysBefore(d)),
-                          selected: days.contains(d),
-                          labelStyle: TextStyle(
-                            color: chipText(days.contains(d)),
-                          ),
-                          onSelected: (sel) => setSheetState(
-                            () => sel ? days.add(d) : days.remove(d),
-                          ),
-                        ),
-                      for (final d in custom)
-                        InputChip(
-                          label: Text(l10n.reminderDaysBefore(d)),
-                          selected: true,
-                          labelStyle: TextStyle(color: chipText(true)),
-                          deleteIconColor: Colors.white,
-                          onDeleted: () => setSheetState(() => days.remove(d)),
-                        ),
-                      FilterChip(
-                        label: Text(l10n.sameDayReminder),
-                        selected: sameDay,
-                        labelStyle: TextStyle(color: chipText(sameDay)),
-                        onSelected: (sel) => setSheetState(() => sameDay = sel),
-                      ),
-                      ActionChip(
-                        avatar: Icon(
-                          premium.canUseCustomReminders
-                              ? Icons.add
-                              : Icons.lock_outline,
-                          size: 18,
-                        ),
-                        label: Text(l10n.customReminderCta),
-                        onPressed: () async {
-                          if (!premium.canUseCustomReminders) {
-                            await showPremiumSheet(context);
-                            return;
-                          }
-                          final picked = await _askCustomDays(context);
-                          if (picked != null) {
-                            setSheetState(() => days.add(picked));
-                          }
-                        },
-                      ),
-                    ],
+                  ReminderChips(
+                    days: days,
+                    sameDay: sameDay,
+                    premium: premium.canUseCustomReminders,
+                    onChanged: (next, same) => setSheetState(() {
+                      days = next;
+                      sameDay = same;
+                    }),
                   ),
                   const Divider(height: 32),
                   ListTile(
@@ -744,84 +598,114 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => const _FxRatesSheet(),
+      builder: (_) => const SingleChildScrollView(child: _FxRatesSheet()),
     );
   }
 
   // --------------------------------------------------------- import/export --
 
+  Future<bool> _beforeShare() async {
+    if (!mounted) return false;
+    await waitUntilUnlocked(ref);
+    return mounted;
+  }
+
+  Future<void> _showResult(String message, {bool success = false}) async {
+    if (!mounted) return;
+    await waitUntilUnlocked(ref);
+    if (!mounted) return;
+    if (success) Haptics.success();
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _runExport(Future<bool> Function() job) async {
+    final l10n = context.l10n;
+    try {
+      if (await job()) await _showResult(l10n.exportDone, success: true);
+    } catch (_) {
+      await _showResult(l10n.exportFailed);
+    }
+  }
+
   Future<void> _exportSheet(BuildContext context) async {
     final l10n = context.l10n;
     final premium = ref.read(premiumServiceProvider);
 
+    await waitUntilUnlocked(ref);
+    if (!context.mounted) return;
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.data_object),
-              title: Text(l10n.exportJson),
-              onTap: () async {
-                Navigator.of(sheetContext).pop();
-                final shared = await ref
-                    .read(exportServiceProvider)
-                    .exportJson(ref.read(settingsProvider));
-                if (shared && context.mounted) {
-                  Haptics.success();
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text(l10n.exportDone)));
-                }
-              },
-            ),
-            ListTile(
-              leading: Icon(
-                premium.canExportCsv
-                    ? Icons.table_view_outlined
-                    : Icons.lock_outline,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.data_object),
+                title: Text(l10n.exportJson),
+                onTap: () async {
+                  Navigator.of(sheetContext).pop();
+                  await _runExport(
+                    () => ref
+                        .read(exportServiceProvider)
+                        .exportJson(
+                          ref.read(settingsProvider),
+                          beforeShare: _beforeShare,
+                        ),
+                  );
+                },
               ),
-              title: Text(l10n.exportCsv),
-              subtitle: premium.canExportCsv ? null : Text(l10n.premiumLocked),
-              onTap: () async {
-                Navigator.of(sheetContext).pop();
-                if (!premium.canExportCsv) {
-                  if (context.mounted) await showPremiumSheet(context);
-                  return;
-                }
-                final shared = await ref.read(exportServiceProvider).exportCsv();
-                if (shared && context.mounted) {
-                  Haptics.success();
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text(l10n.exportDone)));
-                }
-              },
-            ),
-            ListTile(
-              leading: Icon(
-                premium.canExportPdf
-                    ? Icons.picture_as_pdf_outlined
-                    : Icons.lock_outline,
+              ListTile(
+                leading: Icon(
+                  premium.canExportCsv
+                      ? Icons.table_view_outlined
+                      : Icons.lock_outline,
+                ),
+                title: Text(l10n.exportCsv),
+                subtitle: premium.canExportCsv
+                    ? null
+                    : Text(l10n.premiumLocked),
+                onTap: () async {
+                  Navigator.of(sheetContext).pop();
+                  if (!premium.canExportCsv) {
+                    if (context.mounted) await showPremiumSheet(context);
+                    return;
+                  }
+                  await _runExport(
+                    () => ref
+                        .read(exportServiceProvider)
+                        .exportCsv(beforeShare: _beforeShare),
+                  );
+                },
               ),
-              title: Text(l10n.exportPdf),
-              subtitle: Text(
-                premium.canExportPdf
-                    ? l10n.pdfPremiumSubtitle
-                    : l10n.premiumLocked,
+              ListTile(
+                leading: Icon(
+                  premium.canExportPdf
+                      ? Icons.picture_as_pdf_outlined
+                      : Icons.lock_outline,
+                ),
+                title: Text(l10n.exportPdf),
+                subtitle: Text(
+                  premium.canExportPdf
+                      ? l10n.pdfPremiumSubtitle
+                      : l10n.premiumLocked,
+                ),
+                onTap: () async {
+                  Navigator.of(sheetContext).pop();
+                  if (!premium.canExportPdf) {
+                    if (context.mounted) await showPremiumSheet(context);
+                    return;
+                  }
+                  await _exportPdf(context);
+                },
               ),
-              onTap: () async {
-                Navigator.of(sheetContext).pop();
-                if (!premium.canExportPdf) {
-                  if (context.mounted) await showPremiumSheet(context);
-                  return;
-                }
-                await _exportPdf(context);
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       ),
     );
@@ -834,7 +718,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final l10n = context.l10n;
     final locale = Localizations.localeOf(context);
     final rtl = Directionality.of(context) == ui.TextDirection.rtl;
-    final messenger = ScaffoldMessenger.of(context);
+    await waitUntilUnlocked(ref);
+    if (!context.mounted) return;
     final navigator = Navigator.of(context, rootNavigator: true);
 
     unawaited(
@@ -856,83 +741,52 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         fx: ref.read(fxConverterProvider),
       );
     } catch (_) {
+      if (!context.mounted) return;
       navigator.pop();
-      messenger.showSnackBar(SnackBar(content: Text(l10n.exportFailed)));
+      await _showResult(l10n.exportFailed);
       return;
     }
+    if (!context.mounted) return;
     navigator.pop();
 
-    final shared = await ref.read(exportServiceProvider).savePdf(bytes);
-    if (shared) {
-      Haptics.success();
-      messenger.showSnackBar(SnackBar(content: Text(l10n.exportDone)));
-    }
+    await _runExport(
+      () => ref
+          .read(exportServiceProvider)
+          .savePdf(bytes, beforeShare: _beforeShare),
+    );
   }
 
   Future<void> _import(BuildContext context) async {
     final l10n = context.l10n;
-    final messenger = ScaffoldMessenger.of(context);
 
     final BackupData? data;
     try {
       data = await ref.read(exportServiceProvider).pickAndParseBackup();
-    } on BackupFormatException {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.importInvalid)));
-      return;
     } catch (_) {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.importInvalid)));
+      await _showResult(l10n.importInvalid);
       return;
     }
-    if (data == null || !context.mounted) return;
+    if (data == null || !mounted) return;
+    await waitUntilUnlocked(ref);
+    if (!context.mounted) return;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.importConfirmTitle),
-        content: Text(l10n.importConfirmBody),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(l10n.confirm),
-          ),
-        ],
-      ),
+    final confirmed = await confirmDialog(
+      context,
+      l10n.importConfirmTitle,
+      l10n.importConfirmBody,
     );
-    if (confirmed != true) return;
+    if (!confirmed || !mounted) return;
 
     // Applying is as untrusted as parsing: anything that slips past the
     // codec must not take the app down (drift rolls the transaction back).
     try {
-      await _applyBackup(data);
+      await ref.read(settingsProvider.notifier).restore(data);
     } catch (_) {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.importInvalid)));
+      await _showResult(l10n.importInvalid);
       return;
     }
 
-    Haptics.success();
-    messenger.showSnackBar(SnackBar(content: Text(l10n.importDone)));
-  }
-
-  Future<void> _applyBackup(BackupData data) async {
-    await ref
-        .read(subscriptionRepoProvider)
-        .replaceAll(
-          subs: data.subscriptions,
-          changes: data.priceChanges,
-          renewals: data.renewals,
-          partners: data.partners,
-          partnerPayments: data.partnerPayments,
-        );
-    final repo = ref.read(settingsRepoProvider);
-    final restored = repo.applyBackup(
-      ref.read(settingsProvider),
-      data.settings,
-    );
-    await ref.read(settingsProvider.notifier).update((_) => restored);
+    await _showResult(l10n.importDone, success: true);
   }
 }
 
@@ -951,7 +805,9 @@ class _SectionLabel extends StatelessWidget {
         text,
         style: Theme.of(context).textTheme.labelMedium?.copyWith(
           color: Theme.of(context).colorScheme.primary,
-          letterSpacing: 1.4,
+          letterSpacing: Directionality.of(context) == ui.TextDirection.rtl
+              ? 0
+              : 1.4,
         ),
       ),
     );
@@ -990,13 +846,13 @@ class _SettingsTile extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.subtitle,
-    required this.onTap,
+    this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1022,20 +878,15 @@ class _SettingsTile extends StatelessWidget {
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
-      trailing: Icon(
-        // Mirror the affordance chevron in RTL layouts. (ui.TextDirection:
-        // the intl import shadows Flutter's TextDirection here.)
-        Directionality.of(context) == ui.TextDirection.rtl
-            ? Icons.chevron_left
-            : Icons.chevron_right,
-        color: scheme.outline,
-      ),
+      trailing: onTap == null
+          ? null
+          : Icon(Icons.chevron_right, color: scheme.outline),
     );
   }
 }
 
-class _LockSwitchTile extends StatelessWidget {
-  const _LockSwitchTile({
+class _SettingsSwitchTile extends StatelessWidget {
+  const _SettingsSwitchTile({
     required this.icon,
     required this.title,
     required this.subtitle,
@@ -1077,7 +928,9 @@ class _LockSwitchTile extends StatelessWidget {
 }
 
 class _CurrencyPicker extends StatefulWidget {
-  const _CurrencyPicker();
+  const _CurrencyPicker({required this.current});
+
+  final String current;
 
   @override
   State<_CurrencyPicker> createState() => _CurrencyPickerState();
@@ -1110,7 +963,7 @@ class _CurrencyPickerState extends State<_CurrencyPicker> {
               autofocus: false,
               onChanged: (v) => setState(() => _query = v),
               decoration: InputDecoration(
-                hintText: l10n.searchHint,
+                hintText: l10n.searchCurrencies,
                 prefixIcon: const Icon(Icons.search),
                 isDense: true,
               ),
@@ -1127,7 +980,12 @@ class _CurrencyPickerState extends State<_CurrencyPicker> {
                 ).currencySymbol;
                 return ListTile(
                   title: Text(code),
-                  subtitle: Text(symbol),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                  subtitle: Text(ltr(symbol)),
+                  selected: code == widget.current,
+                  trailing: code == widget.current
+                      ? const Icon(Icons.check)
+                      : null,
                   onTap: () => Navigator.of(context).pop(code),
                 );
               },
@@ -1150,7 +1008,7 @@ class _FxRatesSheet extends ConsumerWidget {
     final display = ref.watch(
       settingsProvider.select((s) => s.displayCurrency),
     );
-    final rates = ref.watch(fxRatesProvider).value ?? const {};
+    final rates = ref.watch(fxRatesProvider).asData?.value ?? const {};
     final subs = ref.watch(subscriptionsProvider).value ?? const [];
     final used = {
       for (final s in subs)
@@ -1172,6 +1030,8 @@ class _FxRatesSheet extends ConsumerWidget {
             l10n.exchangeRates,
             style: Theme.of(context).textTheme.titleLarge,
           ),
+          // Full width even when the texts are short.
+          const SizedBox(width: double.infinity),
           const SizedBox(height: 4),
           Text(
             l10n.exchangeRatesSubtitle,
@@ -1183,7 +1043,10 @@ class _FxRatesSheet extends ConsumerWidget {
           if (used.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Text('—', style: Theme.of(context).textTheme.bodyLarge),
+              child: Text(
+                l10n.exchangeRatesEmpty(display),
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
             )
           else
             for (final code in used)
@@ -1195,6 +1058,7 @@ class _FxRatesSheet extends ConsumerWidget {
                     SizedBox(
                       width: 140,
                       child: TextFormField(
+                        key: ValueKey((display, code)),
                         initialValue: rates[code]?.toString() ?? '',
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
@@ -1208,11 +1072,17 @@ class _FxRatesSheet extends ConsumerWidget {
                         // value when the sheet is dismissed with the keyboard
                         // still open). Partial input like "0." simply skips.
                         onChanged: (v) {
-                          final rate = double.tryParse(v.replaceAll(',', '.'));
-                          if (rate != null && rate > 0) {
-                            ref
-                                .read(subscriptionRepoProvider)
-                                .upsertFxRate(code, rate);
+                          final repo = ref.read(subscriptionRepoProvider);
+                          final text = normalizeDigits(
+                            v,
+                          ).trim().replaceAll(',', '.');
+                          final rate = double.tryParse(text);
+                          if (text.isEmpty) {
+                            repo.deleteFxRate(code);
+                          } else if (rate != null &&
+                              rate.isFinite &&
+                              rate > 0) {
+                            repo.upsertFxRate(code, rate);
                           }
                         },
                       ),

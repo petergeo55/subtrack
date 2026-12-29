@@ -246,46 +246,29 @@ void main() {
       expect(decoded.partnerPayments, isEmpty);
     });
 
+    // The encoder now refuses these values. Exercise the decoder directly
+    // with files crafted outside the app.
+    String untrustedPartner(String name, int share) => jsonEncode({
+      'app': 'Subtrack',
+      'version': 2,
+      'subscriptions': [
+        {'id': 1, 'name': 'Sub', 'firstBillingDate': '2026-01-20'},
+      ],
+      'partners': [
+        {'id': 1, 'subscriptionId': 1, 'name': name, 'shareMinor': share},
+      ],
+    });
+
     test('oversized partner name is rejected', () {
-      final json = BackupCodec.encodeJson(
-        subscriptions: [subscription],
-        priceChanges: const [],
-        renewals: const [],
-        partners: [
-          Partner(
-            id: 1,
-            subscriptionId: 1,
-            name: 'x' * 61,
-            shareMinor: 100,
-            createdAt: DateTime(2026, 1, 1),
-          ),
-        ],
-        settings: const {},
-      );
       expect(
-        () => BackupCodec.decodeJson(json),
+        () => BackupCodec.decodeJson(untrustedPartner('x' * 61, 100)),
         throwsA(isA<BackupFormatException>()),
       );
     });
 
     test('negative share is rejected', () {
-      final json = BackupCodec.encodeJson(
-        subscriptions: [subscription],
-        priceChanges: const [],
-        renewals: const [],
-        partners: [
-          Partner(
-            id: 1,
-            subscriptionId: 1,
-            name: 'ok',
-            shareMinor: -5,
-            createdAt: DateTime(2026, 1, 1),
-          ),
-        ],
-        settings: const {},
-      );
       expect(
-        () => BackupCodec.decodeJson(json),
+        () => BackupCodec.decodeJson(untrustedPartner('ok', -5)),
         throwsA(isA<BackupFormatException>()),
       );
     });
@@ -309,16 +292,18 @@ void main() {
 
     test('offset 31 and 0 are still rejected', () {
       for (final bad in [31, 0]) {
-        final s = sub(
-          id: 1,
-          first: DateTime(2026, 1, 20),
-        ).copyWith(remindDaysBefore: [bad]);
-        final json = BackupCodec.encodeJson(
-          subscriptions: [s],
-          priceChanges: const [],
-          renewals: const [],
-          settings: const {},
-        );
+        final json = jsonEncode({
+          'app': 'Subtrack',
+          'version': 2,
+          'subscriptions': [
+            {
+              'id': 1,
+              'name': 'Sub',
+              'firstBillingDate': '2026-01-20',
+              'remindDaysBefore': [bad],
+            },
+          ],
+        });
         expect(
           () => BackupCodec.decodeJson(json),
           throwsA(isA<BackupFormatException>()),

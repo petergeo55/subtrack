@@ -87,27 +87,45 @@ class SpendingInsights {
     return out;
   }
 
-  /// Actual billed spend per calendar month for the trailing [months] months
+  /// Estimated scheduled spend per calendar month for the trailing [months] months
   /// (including the current one), derived from renewal dates.
   static List<MonthSpend> monthlyTrend(
     List<Subscription> subs,
     FxConverter fx, {
     required DateTime now,
     int months = 12,
+    List<PriceChange> changes = const [],
   }) {
     final buckets = <_YearMonth, double>{};
     final start = DateTime(now.year, now.month - (months - 1), 1);
     final end = DateTime(now.year, now.month + 1, 0); // last day of this month
 
-    for (final s in subs.where((s) => s.status != SubStatus.archived)) {
+    final history = <int, List<PriceChange>>{};
+    for (final change in changes) {
+      (history[change.subscriptionId] ??= []).add(change);
+    }
+    for (final s in subs) {
+      final stopped = s.status == SubStatus.active ? null : s.statusChangedAt;
+      if (s.status != SubStatus.active && stopped == null) continue;
+      // Repository supplies changes oldest first, including same-day edits.
+      final prices = history[s.id] ?? const <PriceChange>[];
+      var index = 0;
+      var price = prices.isEmpty ? s.priceMinor : prices.first.oldPriceMinor;
       for (final due in RenewalCalculator.renewalsThrough(
         s.firstBillingDate,
         s.cycle,
+        from: start,
         until: end,
       )) {
-        if (due.isBefore(start)) continue;
         final ym = _YearMonth(due.year, due.month);
-        final v = fx.toDisplayMinor(s.priceMinor, s.currencyCode).minor;
+        if (stopped != null && RenewalCalculator.daysUntil(due, stopped) >= 0) {
+          break;
+        }
+        while (index < prices.length &&
+            RenewalCalculator.daysUntil(prices[index].changedAt, due) <= 0) {
+          price = prices[index++].newPriceMinor;
+        }
+        final v = fx.toDisplayMinor(price, s.currencyCode).minor;
         buckets[ym] = (buckets[ym] ?? 0) + v;
       }
     }
@@ -136,13 +154,12 @@ class SpendingInsights {
       final dates = RenewalCalculator.renewalsThrough(
         s.firstBillingDate,
         s.cycle,
+        from: DateTime(now.year, now.month, now.day + 1),
         until: end,
       );
-      for (final d in dates) {
-        if (d.isBefore(DateTime(now.year, now.month, now.day + 1))) continue;
-        total += fx.toDisplayMinor(s.priceMinor, s.currencyCode).minor;
-        count++;
-      }
+      total +=
+          fx.toDisplayMinor(s.priceMinor, s.currencyCode).minor * dates.length;
+      count += dates.length;
     }
     return ForecastWindow(days: days, totalMinor: total, renewalCount: count);
   }
@@ -163,10 +180,10 @@ class SpendingInsights {
       final dates = RenewalCalculator.renewalsThrough(
         s.firstBillingDate,
         s.cycle,
+        from: monthStart,
         until: monthEnd,
       );
       for (final d in dates) {
-        if (d.isBefore(monthStart)) continue;
         (byDay[d.day] ??= []).add(s);
       }
     }
@@ -258,6 +275,16 @@ class SpendingInsights {
     return null;
   }
 
+  static bool isPartnerPaid(
+    Partner partner,
+    List<PartnerPayment> payments,
+    DateTime due,
+  ) => payments.any(
+    (pay) =>
+        pay.partnerId == partner.id &&
+        RenewalCalculator.daysUntil(pay.periodDue, due) == 0,
+  );
+
   /// What partners still owe for the CURRENT billing period of each active
   /// subscription (the period whose renewal is next). A share counts as owed
   /// until a payment row exists for that exact period. Display-currency minor.
@@ -279,13 +306,7 @@ class SpendingInsights {
         after: now,
       );
       for (final p in subPartners) {
-        final paid = payments.any(
-          (pay) =>
-              pay.partnerId == p.id &&
-              pay.periodDue.year == due.year &&
-              pay.periodDue.month == due.month &&
-              pay.periodDue.day == due.day,
-        );
+        final paid = isPartnerPaid(p, payments, due);
         if (!paid) {
           total += fx.toDisplayMinor(p.shareMinor, s.currencyCode).minor;
           unpaidCount++;

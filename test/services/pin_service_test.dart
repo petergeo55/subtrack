@@ -14,7 +14,86 @@ void main() {
   test('a fresh install has no PIN', () async {
     final pins = await makeService();
     expect(pins.hasPin, isFalse);
-    expect(pins.verify('1234'), isFalse);
+    for (var i = 0; i < 5; i++) {
+      expect(pins.verify('1234'), isFalse);
+    }
+    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+  });
+
+  final start = DateTime.utc(2026, 1, 1);
+
+  Future<PinService> locked() async {
+    final pins = await makeService();
+    await pins.setPin('4821');
+    for (var i = 0; i < 5; i++) {
+      expect(pins.verify('0000', now: start), isFalse);
+    }
+    return pins;
+  }
+
+  test(
+    'the fifth miss starts a persistent wait even for the right PIN',
+    () async {
+      final pins = await makeService();
+      await pins.setPin('4821');
+      for (var i = 0; i < 4; i++) {
+        expect(pins.verify('0000', now: start), isFalse);
+        expect(pins.lockoutRemaining(now: start), Duration.zero);
+      }
+      final restarted = PinService(await SharedPreferences.getInstance());
+      expect(restarted.verify('0000', now: start), isFalse);
+      expect(pins.lockoutRemaining(now: start), const Duration(seconds: 30));
+      final during = start.add(const Duration(seconds: 29));
+      expect(pins.verify('4821', now: during), isFalse);
+      expect(pins.verify('0000', now: during), isFalse);
+      expect(
+        restarted.lockoutRemaining(now: during),
+        const Duration(seconds: 1),
+      );
+      final end = start.add(const Duration(seconds: 30));
+      expect(restarted.verify('4821', now: end), isTrue);
+      expect(restarted.verify('0000', now: end), isFalse);
+      expect(pins.lockoutRemaining(now: end), Duration.zero);
+    },
+  );
+
+  test('only misses outside the wait double it, up to 15 minutes', () async {
+    final pins = await locked();
+    var now = start;
+    for (final seconds in [30, 60, 120, 240, 480, 900, 900]) {
+      expect(pins.verify('0000', now: now), isFalse);
+      final wait = Duration(seconds: seconds);
+      expect(pins.lockoutRemaining(now: now), wait);
+      now = now.add(wait);
+      expect(pins.verify('0000', now: now), isFalse);
+    }
+  });
+
+  test('a clock rollback rewrites the deadline', () async {
+    final pins = await locked();
+    final earlier = start.subtract(const Duration(days: 1));
+    expect(pins.lockoutRemaining(now: earlier), const Duration(seconds: 30));
+    expect(
+      pins.verify('4821', now: earlier.add(const Duration(seconds: 30))),
+      isTrue,
+    );
+  });
+
+  test('biometric reset, replacement and removal clear attempts', () async {
+    final pins = await locked();
+    await pins.resetAttempts();
+    expect(pins.verify('0000', now: start), isFalse);
+    expect(pins.lockoutRemaining(now: start), Duration.zero);
+
+    final changed = await locked();
+    await changed.setPin('9999');
+    expect(changed.verify('0000', now: start), isFalse);
+    expect(changed.lockoutRemaining(now: start), Duration.zero);
+    expect(changed.verify('9999', now: start), isTrue);
+
+    final cleared = await locked();
+    await cleared.clear();
+    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
   });
 
   test('setting a PIN makes it verifiable and hasPin true', () async {

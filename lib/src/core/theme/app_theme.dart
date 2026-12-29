@@ -211,12 +211,16 @@ class AppTheme {
         backgroundColor: c.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        centerTitle: false,
+        centerTitle: true,
         titleTextStyle: text.headlineMedium?.copyWith(color: c.primary),
         iconTheme: IconThemeData(color: c.onSurface),
         systemOverlayStyle: isDark
             ? SystemUiOverlayStyle.light
             : SystemUiOverlayStyle.dark,
+      ),
+
+      popupMenuTheme: PopupMenuThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
 
       // Subscription cards: 24px radius, level-1 soft shadow (DESIGN.md).
@@ -319,6 +323,7 @@ class AppTheme {
         ),
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => text.labelMedium!.copyWith(
+            letterSpacing: 0,
             color: states.contains(WidgetState.selected)
                 ? c.primary
                 : c.onSurfaceVariant,

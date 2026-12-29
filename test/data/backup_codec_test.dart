@@ -56,6 +56,120 @@ void main() {
   final settings = {'displayCurrency': 'USD', 'firstDayOfMonth': 1};
 
   group('BackupCodec JSON roundtrip', () {
+    test('largest form amount survives across all monetary rows', () {
+      const max = 999999999;
+      final data = BackupCodec.decodeJson(
+        BackupCodec.encodeJson(
+          subscriptions: [subs.first.copyWith(priceMinor: max)],
+          priceChanges: [
+            PriceChange(
+              subscriptionId: 1,
+              oldPriceMinor: max - 1,
+              newPriceMinor: max,
+              changedAt: DateTime(2026),
+            ),
+          ],
+          renewals: [
+            RenewalRecord(
+              subscriptionId: 1,
+              dueDate: DateTime(2026),
+              outcome: RenewalOutcome.paid,
+              amountMinor: max,
+              currencyCode: 'USD',
+              recordedAt: DateTime(2026),
+            ),
+          ],
+          partners: [
+            Partner(
+              id: 1,
+              subscriptionId: 1,
+              name: 'P',
+              shareMinor: max,
+              createdAt: DateTime(2026),
+            ),
+          ],
+          settings: settings,
+        ),
+      );
+      expect(data.subscriptions.single.priceMinor, max);
+      expect(data.priceChanges.single.oldPriceMinor, max - 1);
+      expect(data.priceChanges.single.newPriceMinor, max);
+      expect(data.renewals.single.amountMinor, max);
+      expect(data.partners.single.shareMinor, max);
+    });
+
+    test('never emit a file that exceeds restore limits', () {
+      expect(
+        () => BackupCodec.encodeJson(
+          subscriptions: [subs.first.copyWith(notes: 'x' * 2001)],
+          priceChanges: changes,
+          renewals: renewals,
+          settings: settings,
+        ),
+        throwsA(isA<BackupFormatException>()),
+      );
+    });
+
+    test('old rows without a parent cannot block an export', () {
+      final day = DateTime(2026, 1, 20);
+      final raw = BackupCodec.encodeJson(
+        subscriptions: subs,
+        priceChanges: [
+          for (final id in [1, 99])
+            PriceChange(
+              subscriptionId: id,
+              oldPriceMinor: 1,
+              newPriceMinor: 2,
+              changedAt: day,
+            ),
+        ],
+        renewals: [
+          for (final id in [1, 99])
+            RenewalRecord(
+              subscriptionId: id,
+              dueDate: day,
+              outcome: RenewalOutcome.paid,
+              amountMinor: 1,
+              currencyCode: 'USD',
+              recordedAt: day,
+            ),
+        ],
+        partners: [
+          for (final (id, subId) in [(5, 1), (6, 99)])
+            Partner(
+              id: id,
+              subscriptionId: subId,
+              name: 'A',
+              shareMinor: 1,
+              createdAt: day,
+            ),
+        ],
+        partnerPayments: [
+          // 6 belongs to a dropped partner, 7 to none.
+          for (final id in [5, 6, 7])
+            PartnerPayment(partnerId: id, periodDue: day, paidAt: day),
+        ],
+        settings: settings,
+      );
+      final data = BackupCodec.decodeJson(raw);
+      expect(data.priceChanges.single.subscriptionId, 1);
+      expect(data.renewals.single.subscriptionId, 1);
+      expect(data.partners.single.id, 5);
+      expect(data.partnerPayments.single.partnerId, 5);
+    });
+
+    test('never silently drop an oversized budget on restore', () {
+      expect(
+        () => BackupCodec.encodeJson(
+          subscriptions: subs,
+          priceChanges: changes,
+          renewals: renewals,
+          settings: {...settings, 'monthlyBudgetMinor': 1000000001},
+        ),
+        throwsA(isA<BackupFormatException>()),
+      );
+    });
+
     test('preserves every field', () {
       final json = BackupCodec.encodeJson(
         subscriptions: subs,

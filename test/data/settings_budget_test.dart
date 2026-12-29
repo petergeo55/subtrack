@@ -11,7 +11,6 @@ void main() {
     displayCurrency: 'USD',
     defaultReminderDays: [3],
     defaultRemindSameDay: true,
-    firstDayOfMonth: 1,
     localeOverride: null,
     onboardingDone: true,
   );
@@ -40,6 +39,32 @@ void main() {
         final restored = r.applyBackup(start, {'monthlyBudgetMinor': bad});
         expect(restored.monthlyBudgetMinor, 1000, reason: 'rejected: $bad');
       }
+    },
+  );
+
+  test(
+    'a different backup currency never inherits the previous budget',
+    () async {
+      final r = await repo();
+      final start = base().copyWith(monthlyBudgetMinor: 1000);
+      final restored = r.applyBackup(start, {'displayCurrency': 'EUR'});
+      expect(restored.monthlyBudgetMinor, 0);
+      expect(
+        r.applyBackup(start, {'displayCurrency': 'USD'}).monthlyBudgetMinor,
+        1000,
+      );
+    },
+  );
+
+  test(
+    'restore a system locale from a backup over a manual override',
+    () async {
+      final r = await repo();
+      final restored = r.applyBackup(
+        base().copyWith(localeOverride: 'ar'),
+        base().toBackupMap(),
+      );
+      expect(restored.localeOverride, isNull);
     },
   );
 

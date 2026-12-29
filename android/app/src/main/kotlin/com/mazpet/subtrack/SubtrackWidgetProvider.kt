@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.widget.RemoteViews
 import es.antonborri.home_widget.HomeWidgetProvider
+import java.time.LocalDate
+import org.json.JSONObject
 
 /**
  * Home-screen widget: monthly total + the next renewal line.
@@ -20,19 +22,28 @@ class SubtrackWidgetProvider : HomeWidgetProvider() {
         appWidgetIds: IntArray,
         widgetData: SharedPreferences,
     ) {
+        // Missing (locked) or unreadable snapshot: never fall back to legacy
+        // preferences, which can contain names and amounts.
+        val snapshot = runCatching {
+            JSONObject(widgetData.getString("snapshot", null) ?: "{}")
+        }.getOrNull()
+        val renewals = snapshot?.optJSONObject("renewals")
+        val next = renewals?.let { entries ->
+            nextWidgetDate(entries.keys(), LocalDate.now())?.let { entries.optString(it) }
+        }
         for (widgetId in appWidgetIds) {
             val views = RemoteViews(context.packageName, R.layout.subtrack_widget).apply {
                 setTextViewText(
                     R.id.widget_title,
-                    widgetData.getString("title", "Subtrack"),
+                    snapshot?.optString("title", "Subtrack") ?: "Subtrack",
                 )
                 setTextViewText(
                     R.id.widget_total,
-                    widgetData.getString("total", "—"),
+                    snapshot?.optString("total", "—") ?: "—",
                 )
                 setTextViewText(
                     R.id.widget_next,
-                    widgetData.getString("next", ""),
+                    next.orEmpty(),
                 )
 
                 // Tapping the widget opens the app.

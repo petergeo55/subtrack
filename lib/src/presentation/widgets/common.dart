@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/l10n_ext.dart';
 import '../../core/utils/money.dart';
 import '../../data/catalog/service_catalog.dart';
 import '../../domain/models/subscription.dart';
@@ -38,10 +39,11 @@ class ServiceAvatar extends StatelessWidget {
     );
 
     Widget inner;
-    if (imagePath != null && File(imagePath!).existsSync()) {
+    if (imagePath != null) {
       inner = ClipOval(
         child: Image.file(
           File(imagePath!),
+          cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).ceil(),
           width: size,
           height: size,
           fit: BoxFit.cover,
@@ -70,7 +72,9 @@ class ServiceAvatar extends StatelessWidget {
   Widget _monogram(CatalogEntry? entry, Color color) {
     final letter =
         entry?.initial ??
-        (name.trim().isEmpty ? '•' : name.trim()[0].toUpperCase());
+        (name.trim().isEmpty
+            ? '•'
+            : name.trim().characters.first.toUpperCase());
     return Container(
       width: size,
       height: size,
@@ -156,17 +160,35 @@ class StatusChip extends StatelessWidget {
             ),
             const SizedBox(width: 6),
           ],
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: fg,
-              fontWeight: FontWeight.w600,
+          Flexible(
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: fg,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
       ),
     );
   }
+}
+
+/// Last child of a Row, after an Expanded. Takes only the width it needs and
+/// wraps at 40% of the screen. A Flexible here would split the row in half.
+class RowEnd extends StatelessWidget {
+  const RowEnd({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: BoxConstraints(
+      maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+    ),
+    child: child,
+  );
 }
 
 class SectionHeader extends StatelessWidget {
@@ -330,4 +352,72 @@ Color urgencyColor(BuildContext context, int daysLeft) {
   if (daysLeft <= 3) return colors.urgent;
   if (daysLeft <= 7) return colors.warning;
   return Theme.of(context).colorScheme.onSurfaceVariant;
+}
+
+class NotificationWarning extends ConsumerWidget {
+  const NotificationWarning({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(notificationsEnabledProvider).value != false) {
+      return const SizedBox.shrink();
+    }
+    final l10n = context.l10n;
+    return ListTile(
+      leading: Icon(
+        Icons.notifications_off_outlined,
+        color: Theme.of(context).colorScheme.error,
+      ),
+      title: Text(l10n.notifPermissionOff),
+      trailing: TextButton(
+        onPressed: () async {
+          try {
+            await ref.read(notificationServiceProvider).enableNotifications();
+          } catch (_) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text(l10n.genericError)));
+            }
+          }
+          if (context.mounted) ref.invalidate(notificationsEnabledProvider);
+        },
+        child: Text(l10n.notifPermissionCta),
+      ),
+    );
+  }
+}
+
+Future<bool> confirmDialog(
+  BuildContext context,
+  String title,
+  String body, {
+  String? destructiveAction,
+}) async {
+  final l10n = context.l10n;
+  final scheme = Theme.of(context).colorScheme;
+  return await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(title),
+          content: Text(body),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              style: destructiveAction == null
+                  ? null
+                  : FilledButton.styleFrom(
+                      backgroundColor: scheme.error,
+                      foregroundColor: scheme.onError,
+                    ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(destructiveAction ?? l10n.confirm),
+            ),
+          ],
+        ),
+      ) ??
+      false;
 }

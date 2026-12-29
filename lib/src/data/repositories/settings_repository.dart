@@ -12,7 +12,6 @@ class AppSettings {
     required this.displayCurrency,
     required this.defaultReminderDays,
     required this.defaultRemindSameDay,
-    required this.firstDayOfMonth,
     required this.localeOverride,
     required this.onboardingDone,
     this.appLockEnabled = false,
@@ -31,9 +30,6 @@ class AppSettings {
   final List<int> defaultReminderDays;
   final bool defaultRemindSameDay;
 
-  /// 1..28 — where the budgeting month starts.
-  final int firstDayOfMonth;
-
   /// null → follow system locale. 'en' / 'ar'.
   final String? localeOverride;
   final bool onboardingDone;
@@ -48,8 +44,9 @@ class AppSettings {
   /// Monthly spending budget in minor units of [displayCurrency]. 0 = off.
   /// Premium feature — only settable when premium is active.
   final int monthlyBudgetMinor;
+  static const maxBudgetMinor = 1000000000;
 
-  /// Fire a start-of-month notification with last month's total spend.
+  /// Send an estimate of monthly subscription costs at the start of the month.
   final bool monthlySummaryEnabled;
 
   /// Local hour (0..23) reminders fire at. Premium — free stays at 9.
@@ -60,7 +57,6 @@ class AppSettings {
     String? displayCurrency,
     List<int>? defaultReminderDays,
     bool? defaultRemindSameDay,
-    int? firstDayOfMonth,
     String? localeOverride,
     bool clearLocale = false,
     bool? onboardingDone,
@@ -75,7 +71,6 @@ class AppSettings {
       displayCurrency: displayCurrency ?? this.displayCurrency,
       defaultReminderDays: defaultReminderDays ?? this.defaultReminderDays,
       defaultRemindSameDay: defaultRemindSameDay ?? this.defaultRemindSameDay,
-      firstDayOfMonth: firstDayOfMonth ?? this.firstDayOfMonth,
       localeOverride: clearLocale
           ? null
           : (localeOverride ?? this.localeOverride),
@@ -83,7 +78,11 @@ class AppSettings {
       appLockEnabled: appLockEnabled ?? this.appLockEnabled,
       biometricUnlockEnabled:
           biometricUnlockEnabled ?? this.biometricUnlockEnabled,
-      monthlyBudgetMinor: monthlyBudgetMinor ?? this.monthlyBudgetMinor,
+      monthlyBudgetMinor:
+          monthlyBudgetMinor ??
+          (displayCurrency != null && displayCurrency != this.displayCurrency
+              ? 0
+              : this.monthlyBudgetMinor),
       monthlySummaryEnabled:
           monthlySummaryEnabled ?? this.monthlySummaryEnabled,
       reminderHour: reminderHour ?? this.reminderHour,
@@ -95,7 +94,6 @@ class AppSettings {
     'displayCurrency': displayCurrency,
     'defaultReminderDays': defaultReminderDays,
     'defaultRemindSameDay': defaultRemindSameDay,
-    'firstDayOfMonth': firstDayOfMonth,
     'localeOverride': localeOverride,
     'monthlyBudgetMinor': monthlyBudgetMinor,
     'monthlySummaryEnabled': monthlySummaryEnabled,
@@ -112,7 +110,6 @@ class SettingsRepository {
   static const _kCurrency = 'displayCurrency';
   static const _kReminderDays = 'defaultReminderDays';
   static const _kRemindSameDay = 'defaultRemindSameDay';
-  static const _kFirstDay = 'firstDayOfMonth';
   static const _kLocale = 'localeOverride';
   static const _kOnboarding = 'onboardingDone';
   static const _kAppLock = 'appLockEnabled';
@@ -135,7 +132,6 @@ class SettingsRepository {
             .toList(),
       ),
       defaultRemindSameDay: _prefs.getBool(_kRemindSameDay) ?? true,
-      firstDayOfMonth: _prefs.getInt(_kFirstDay) ?? 1,
       localeOverride: _prefs.getString(_kLocale),
       onboardingDone: _prefs.getBool(_kOnboarding) ?? false,
       appLockEnabled: _prefs.getBool(_kAppLock) ?? false,
@@ -154,7 +150,6 @@ class SettingsRepository {
       s.defaultReminderDays.map((e) => '$e').toList(),
     );
     await _prefs.setBool(_kRemindSameDay, s.defaultRemindSameDay);
-    await _prefs.setInt(_kFirstDay, s.firstDayOfMonth);
     if (s.localeOverride == null) {
       await _prefs.remove(_kLocale);
     } else {
@@ -175,7 +170,6 @@ class SettingsRepository {
   /// silently keep the current value rather than throwing mid-import.
   AppSettings applyBackup(AppSettings current, Map<String, Object?> map) {
     final currency = map['displayCurrency'];
-    final firstDay = map['firstDayOfMonth'];
     final locale = map['localeOverride'];
     final days = map['defaultReminderDays'];
     final budget = map['monthlyBudgetMinor'];
@@ -184,7 +178,8 @@ class SettingsRepository {
     return current.copyWith(
       // Clamp to a sane ceiling (10 million major units) so a hostile file
       // can't inject an absurd budget; negatives fall back to 0 (off).
-      monthlyBudgetMinor: (budget is int && budget >= 0 && budget <= 1000000000)
+      monthlyBudgetMinor:
+          (budget is int && budget >= 0 && budget <= AppSettings.maxBudgetMinor)
           ? budget
           : null,
       monthlySummaryEnabled: map['monthlySummaryEnabled'] is bool
@@ -201,9 +196,7 @@ class SettingsRepository {
       defaultRemindSameDay: map['defaultRemindSameDay'] is bool
           ? map['defaultRemindSameDay'] as bool
           : null,
-      firstDayOfMonth: (firstDay is int && firstDay >= 1 && firstDay <= 28)
-          ? firstDay
-          : null,
+      clearLocale: map.containsKey('localeOverride') && locale == null,
       localeOverride: (locale is String && const ['en', 'ar'].contains(locale))
           ? locale
           : null,

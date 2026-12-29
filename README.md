@@ -6,7 +6,11 @@ every renewal — with **no internet permission at all**.
 
 Built with Flutter + Material 3.
 
-![Dashboard](store/screenshots/phone/01-dashboard-en.png)
+| Dashboard | Price history | Insights | Arabic, dark |
+|---|---|---|---|
+| ![Dashboard](store/screenshots/phone/01-dashboard-en.png) | ![Subscription details](store/screenshots/phone/03-details-en.png) | ![Insights in dark mode](store/screenshots/phone/08-insights-dark-en.png) | ![Arabic dashboard in dark mode](store/screenshots/phone/12-dashboard-dark-ar.png) |
+
+More in [store/screenshots/phone](store/screenshots/phone).
 
 ## Highlights
 
@@ -16,10 +20,14 @@ Built with Flutter + Material 3.
   normalized with calendar-aware math (Jan 31 → Feb 28 → Mar 31 anchoring).
 - **Reminders that survive reboots**: re-planned on every launch + a
   `BOOT_COMPLETED` receiver; inexact alarms (no exact-alarm policy friction).
-- **Multi-currency** with user-entered manual FX rates (no network calls).
-- **Insights**: 12-month trend, category analysis, savings opportunities.
-- **Backup**: JSON export/import via the system file picker (SAF); CSV export.
-- **English + Arabic** with full RTL.
+- **150+ currencies** with user-entered manual FX rates (no network calls).
+- **Insights**: 12-month trend, 30-day forecast, category analysis, savings
+  opportunities.
+- **Renewal calendar**, monthly budget alerts and a paid/skipped renewal history.
+- **Cost splitting** with partners, including who still owes you.
+- **Backup**: JSON export/import via the system file picker (SAF); CSV export
+  and a PDF report.
+- **English + Arabic** with full RTL, light and dark themes.
 - **Free-trial tracking**: trials cost nothing until they end, with a loud
   warning before the first real charge.
 - **Savings counter**: see exactly what pausing/cancelling has saved you.
@@ -61,8 +69,8 @@ flutter run --release --dart-define=DEMO_DATA=true # demo data for screenshots
 
 ```powershell
 flutter analyze   # clean
-flutter test      # 134 tests: cycle math, renewal calendar, reminders,
-                  # backup codec, add-form widget validation
+flutter test      # 347 tests: cycle math, renewals, reminders, migrations,
+                  # backup safety, app lock, Arabic layout, large text
 ```
 
 ## Release

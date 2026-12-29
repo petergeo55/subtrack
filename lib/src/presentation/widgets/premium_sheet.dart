@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,11 +7,18 @@ import '../../core/haptics.dart';
 import '../../core/l10n_ext.dart';
 import '../../core/theme/app_theme.dart';
 import '../../providers.dart';
+import '../../services/premium_service.dart';
 
 /// Upgrade bottom sheet — shown whenever a premium gate is hit and from
 /// Settings. Handles purchase, restore, pending and error states.
 Future<void> showPremiumSheet(BuildContext context) {
   Haptics.tap();
+  unawaited(
+    ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(premiumServiceProvider).retryLookup(),
+  );
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -27,23 +36,25 @@ class _PremiumSheet extends ConsumerWidget {
     final premium = ref.watch(premiumServiceProvider);
     final scheme = Theme.of(context).colorScheme;
 
-    return Padding(
+    return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              color: scheme.primaryContainer,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Icon(
-              Icons.workspace_premium_outlined,
-              color: Colors.white,
-              size: 32,
+          Center(
+            child: Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Icon(
+                Icons.workspace_premium_outlined,
+                color: Colors.white,
+                size: 32,
+              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -92,7 +103,9 @@ class _PremiumSheet extends ConsumerWidget {
               ),
             )
           else ...[
-            if (premium.purchasePending)
+            if (premium.paymentWaiting)
+              Text(l10n.purchaseWaiting, textAlign: TextAlign.center)
+            else if (premium.purchasePending)
               const Center(
                 child: Padding(
                   padding: EdgeInsets.all(12),
@@ -119,11 +132,15 @@ class _PremiumSheet extends ConsumerWidget {
                   : null,
               child: Text(l10n.restorePurchases),
             ),
-            if (premium.lastError != null)
+            if (premium.lastError case final message?)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  premium.lastError!,
+                  switch (message) {
+                    BillingMessage.purchaseFailed => l10n.purchaseFailed,
+                    BillingMessage.restoreNothing => l10n.restoreNothing,
+                    BillingMessage.restoreFailed => l10n.restoreFailed,
+                  },
                   style: Theme.of(
                     context,
                   ).textTheme.bodySmall?.copyWith(color: scheme.error),

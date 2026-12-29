@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,11 +10,14 @@ import '../../core/l10n_ext.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/digits.dart';
 import '../../core/utils/money.dart';
+import '../../data/backup/backup_codec.dart';
+import '../../domain/logic/insights.dart';
 import '../../domain/logic/renewal_calc.dart';
 import '../../domain/models/subscription.dart';
 import '../../providers.dart';
 import '../../services/image_store.dart';
 import '../../services/premium_service.dart';
+import '../widgets/chart_axis.dart';
 import '../widgets/common.dart';
 import '../widgets/premium_sheet.dart';
 import 'add_edit_screen.dart';
@@ -44,19 +49,24 @@ class DetailsScreen extends ConsumerWidget {
     final subAsync = ref.watch(subscriptionProvider(id));
 
     return Scaffold(
-      appBar: AppBar(leading: const BackButton(), title: Text(l10n.appTitle)),
+      appBar: AppBar(
+        leading: const BackButton(),
+        title: Text(l10n.subscriptionDetails),
+      ),
       body: subAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => EmptyState(
           icon: Icons.error_outline,
           title: l10n.genericError,
-          body: '$e',
+          body: l10n.loadFailed,
         ),
         data: (sub) {
           if (sub == null) {
             // Deleted while open — pop back gracefully.
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (context.mounted) Navigator.of(context).maybePop();
+              if (context.mounted && ModalRoute.isCurrentOf(context) == true) {
+                Navigator.of(context).maybePop();
+              }
             });
             return const SizedBox.shrink();
           }
@@ -81,7 +91,7 @@ class _Body extends ConsumerWidget {
     final next = RenewalCalculator.nextRenewal(
       sub.firstBillingDate,
       sub.cycle,
-      after: DateTime.now(),
+      after: ref.watch(todayProvider),
     );
     final locale = Localizations.localeOf(context).toString();
 
@@ -115,53 +125,33 @@ class _Body extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              Text(sub.name, style: Theme.of(context).textTheme.headlineMedium),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    Money.format(sub.priceMinor, sub.currencyCode),
-                    style: Theme.of(
-                      context,
-                    ).textTheme.headlineLarge?.merge(Money.tabular),
-                  ),
-                  Text(
-                    ' / ${sub.cycle.label(l10n)}',
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+              Text(
+                sub.name,
+                textDirection: nameDirection(sub.name),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.headlineMedium,
               ),
-              // Converted equivalent in the user's display currency, shown
-              // only when a real manual FX rate exists (never a 1:1 lie).
-              Builder(
-                builder: (context) {
-                  final display = ref.watch(
-                    settingsProvider.select((s) => s.displayCurrency),
-                  );
-                  final fx = ref.watch(fxConverterProvider);
-                  if (sub.currencyCode == display ||
-                      !fx.hasRate(sub.currencyCode)) {
-                    return const SizedBox.shrink();
-                  }
-                  final converted = fx
-                      .toDisplayMinor(sub.priceMinor, sub.currencyCode)
-                      .minor;
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      '≈ ${Money.format(converted, display)}',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              const SizedBox(height: 8),
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: Money.format(sub.priceMinor, sub.currencyCode),
+                      style: Theme.of(
+                        context,
+                      ).textTheme.headlineLarge?.merge(Money.tabular),
+                    ),
+                    TextSpan(
+                      text: ' / ${sub.cycle.label(l10n)}',
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
-                  );
-                },
+                  ],
+                ),
+                textAlign: TextAlign.center,
               ),
+              ConvertedHint(sub: sub),
               const SizedBox(height: 12),
               StatusChip(
                 label: sub.status.label(l10n),
@@ -259,22 +249,20 @@ class _PriceHistoryCard extends ConsumerWidget {
     final months = ref.watch(premiumServiceProvider).chartMonthsAllowed();
 
     // Build a month-by-month price series from the change log.
-    final now = DateTime.now();
+    final now = ref.watch(todayProvider);
     final points = <FlSpot>[];
     for (var i = months - 1; i >= 0; i--) {
-      final month = DateTime(now.year, now.month - i, 15);
+      final nextMonth = DateTime(now.year, now.month - i + 1);
       var price = sub.priceMinor;
-      // Walk back: price at `month` = last change before it, else current.
+      // Undo changes from later months, including midnight on the first.
       for (final c in changes.reversed) {
-        if (c.changedAt.isAfter(month)) price = c.oldPriceMinor;
+        if (!c.changedAt.isBefore(nextMonth)) price = c.oldPriceMinor;
       }
       points.add(FlSpot((months - 1 - i).toDouble(), price / 100));
     }
 
     final values = points.map((p) => p.y);
-    final minY = (values.reduce((a, b) => a < b ? a : b) * 0.7).floorToDouble();
-    final maxY = (values.reduce((a, b) => a > b ? a : b) * 1.2).ceilToDouble();
-    final locale = Localizations.localeOf(context).toString();
+    final axis = niceAxis(values.reduce(math.min), values.reduce(math.max));
 
     return Card(
       child: Padding(
@@ -290,10 +278,13 @@ class _PriceHistoryCard extends ConsumerWidget {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
-                Text(
-                  l10n.lastNMonths(months),
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
+                const SizedBox(width: 8),
+                RowEnd(
+                  child: Text(
+                    l10n.lastNMonths(months),
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
@@ -303,10 +294,14 @@ class _PriceHistoryCard extends ConsumerWidget {
               height: 160,
               child: LineChart(
                 LineChartData(
-                  minY: minY,
-                  maxY: maxY,
+                  // Half a month of room on both sides of the line.
+                  minX: -0.5,
+                  maxX: months - 0.5,
+                  minY: axis.min,
+                  maxY: axis.max,
                   gridData: FlGridData(
                     show: true,
+                    horizontalInterval: axis.step,
                     drawVerticalLine: false,
                     getDrawingHorizontalLine: (_) => FlLine(
                       color: scheme.outlineVariant.withValues(alpha: 0.5),
@@ -321,35 +316,15 @@ class _PriceHistoryCard extends ConsumerWidget {
                     rightTitles: const AxisTitles(
                       sideTitles: SideTitles(showTitles: false),
                     ),
-                    leftTitles: AxisTitles(
-                      sideTitles: SideTitles(
-                        showTitles: true,
-                        reservedSize: 44,
-                        getTitlesWidget: (v, _) => Text(
-                          Money.compact(v * 100, sub.currencyCode),
-                          style: Theme.of(context).textTheme.labelSmall,
-                        ),
-                      ),
+                    leftTitles: moneyTitles(
+                      context,
+                      axis.step,
+                      sub.currencyCode,
                     ),
-                    bottomTitles: AxisTitles(
-                      sideTitles: SideTitles(
-                        showTitles: true,
-                        interval: (months / 4).ceilToDouble(),
-                        getTitlesWidget: (v, _) {
-                          final m = DateTime(
-                            now.year,
-                            now.month - (months - 1 - v.toInt()),
-                          );
-                          return Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Text(
-                              DateFormat.MMM(locale).format(m),
-                              style: Theme.of(context).textTheme.labelSmall,
-                            ),
-                          );
-                        },
-                      ),
-                    ),
+                    bottomTitles: monthTitles(context, [
+                      for (var i = months - 1; i >= 0; i--)
+                        DateTime(now.year, now.month - i),
+                    ]),
                   ),
                   borderData: FlBorderData(show: false),
                   lineTouchData: const LineTouchData(enabled: false),
@@ -361,8 +336,12 @@ class _PriceHistoryCard extends ConsumerWidget {
                       barWidth: 2.5,
                       dotData: FlDotData(
                         show: true,
-                        checkToShowDot: (spot, data) =>
-                            spot.x % 2 == 0 || spot.x == points.length - 1,
+                        // Today's price and every month it changed.
+                        checkToShowDot: (spot, _) {
+                          final i = spot.x.toInt();
+                          return i == months - 1 ||
+                              (i > 0 && points[i - 1].y != spot.y);
+                        },
                       ),
                     ),
                   ],
@@ -396,16 +375,10 @@ class _PartnersCard extends ConsumerWidget {
     final due = RenewalCalculator.nextRenewal(
       sub.firstBillingDate,
       sub.cycle,
-      after: DateTime.now(),
+      after: ref.watch(todayProvider),
     );
 
-    bool isPaid(Partner p) => payments.any(
-      (pay) =>
-          pay.partnerId == p.id &&
-          pay.periodDue.year == due.year &&
-          pay.periodDue.month == due.month &&
-          pay.periodDue.day == due.day,
-    );
+    bool isPaid(Partner p) => SpendingInsights.isPartnerPaid(p, payments, due);
 
     return Card(
       child: Padding(
@@ -433,36 +406,58 @@ class _PartnersCard extends ConsumerWidget {
                 child: InkWell(
                   borderRadius: BorderRadius.circular(12),
                   onLongPress: () => _confirmRemove(context, ref, p),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 18,
-                        backgroundColor: scheme.surfaceContainerHigh,
-                        child: Text(
-                          p.name.characters.first.toUpperCase(),
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              p.name,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final identity = Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 18,
+                            backgroundColor: scheme.surfaceContainerHigh,
+                            child: Text(
+                              p.name.characters.first.toUpperCase(),
                               style: Theme.of(context).textTheme.titleSmall,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                             ),
-                            Text(
-                              Money.format(p.shareMinor, sub.currencyCode),
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  p.name,
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  Money.format(p.shareMinor, sub.currencyCode),
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                      ),
-                      FilterChip(
+                          ),
+                          PopupMenuButton<bool>(
+                            icon: const Icon(Icons.more_vert),
+                            onSelected: (edit) => edit
+                                ? _editPartner(context, ref, p)
+                                : _confirmRemove(context, ref, p),
+                            itemBuilder: (_) => [
+                              PopupMenuItem(
+                                value: true,
+                                child: Text(l10n.editPartner),
+                              ),
+                              PopupMenuItem(
+                                value: false,
+                                child: Text(l10n.removePartner),
+                              ),
+                            ],
+                          ),
+                        ],
+                      );
+                      final status = FilterChip(
                         label: Text(
                           isPaid(p) ? l10n.paidLabel : l10n.partnerNotPaid,
                         ),
@@ -476,14 +471,27 @@ class _PartnersCard extends ConsumerWidget {
                               .read(subscriptionRepoProvider)
                               .setPartnerPaid(p.id, due, v);
                         },
-                      ),
-                    ],
+                      );
+                      if (constraints.maxWidth < 300 ||
+                          MediaQuery.textScalerOf(context).scale(14) > 18) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [identity, status],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: identity),
+                          status,
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
-              onPressed: () => _addPartner(context, ref),
+              onPressed: () => _editPartner(context, ref),
               icon: const Icon(Icons.person_add_outlined, size: 18),
               label: Text(l10n.addPartner),
             ),
@@ -500,34 +508,33 @@ class _PartnersCard extends ConsumerWidget {
   ) async {
     final l10n = context.l10n;
     Haptics.warning();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.removePartner),
-        content: Text(partner.name),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(l10n.confirm),
-          ),
-        ],
-      ),
+    final confirmed = await confirmDialog(
+      context,
+      l10n.removePartner,
+      partner.name,
     );
-    if (confirmed == true) {
+    if (confirmed && context.mounted) {
       await ref.read(subscriptionRepoProvider).deletePartner(partner.id);
     }
   }
 
-  Future<void> _addPartner(BuildContext context, WidgetRef ref) async {
+  Future<void> _editPartner(
+    BuildContext context,
+    WidgetRef ref, [
+    Partner? partner,
+  ]) async {
     final result = await showDialog<({String name, int shareMinor})>(
       context: context,
-      builder: (_) => _AddPartnerDialog(currencyCode: sub.currencyCode),
+      builder: (_) =>
+          _PartnerDialog(currencyCode: sub.currencyCode, partner: partner),
     );
-    if (result == null) return;
+    if (result == null || !context.mounted) return;
+    if (partner != null) {
+      await ref
+          .read(subscriptionRepoProvider)
+          .updatePartner(partner.id, result.name, result.shareMinor);
+      return;
+    }
     Haptics.success();
     await ref
         .read(subscriptionRepoProvider)
@@ -546,16 +553,17 @@ class _PartnersCard extends ConsumerWidget {
 /// Stateful so the controllers and focus node are owned and disposed, and so
 /// focus lands on the name field deterministically — `autofocus` on one of
 /// two sibling fields is not reliable inside a dialog.
-class _AddPartnerDialog extends StatefulWidget {
-  const _AddPartnerDialog({required this.currencyCode});
+class _PartnerDialog extends StatefulWidget {
+  const _PartnerDialog({required this.currencyCode, this.partner});
+  final Partner? partner;
 
   final String currencyCode;
 
   @override
-  State<_AddPartnerDialog> createState() => _AddPartnerDialogState();
+  State<_PartnerDialog> createState() => _PartnerDialogState();
 }
 
-class _AddPartnerDialogState extends State<_AddPartnerDialog> {
+class _PartnerDialogState extends State<_PartnerDialog> {
   final _name = TextEditingController();
   final _amount = TextEditingController();
   final _nameFocus = FocusNode();
@@ -564,6 +572,11 @@ class _AddPartnerDialogState extends State<_AddPartnerDialog> {
   @override
   void initState() {
     super.initState();
+    final partner = widget.partner;
+    if (partner != null) {
+      _name.text = partner.name;
+      _amount.text = (partner.shareMinor / 100).toStringAsFixed(2);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _nameFocus.requestFocus();
     });
@@ -585,20 +598,26 @@ class _AddPartnerDialogState extends State<_AddPartnerDialog> {
       setState(() => _error = l10n.partnerNameRequired);
       return;
     }
-    if (major == null || major <= 0) {
+    if (name.length > 60) {
+      setState(() => _error = l10n.textTooLong(60));
+      return;
+    }
+    if (major == null ||
+        !major.isFinite ||
+        major < 0.01 ||
+        major * 100 > BackupCodec.maxPriceMinor) {
       setState(() => _error = l10n.amountInvalid);
       return;
     }
-    Navigator.of(
-      context,
-    ).pop((name: name, shareMinor: (major * 100).round()));
+    Navigator.of(context).pop((name: name, shareMinor: (major * 100).round()));
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return AlertDialog(
-      title: Text(l10n.addPartner),
+      title: Text(widget.partner == null ? l10n.addPartner : l10n.editPartner),
+      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -637,19 +656,50 @@ class _AddPartnerDialogState extends State<_AddPartnerDialog> {
   }
 }
 
-class _RenewalHistoryCard extends ConsumerWidget {
+class _RenewalHistoryCard extends ConsumerStatefulWidget {
   const _RenewalHistoryCard({required this.sub});
 
   final Subscription sub;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_RenewalHistoryCard> createState() =>
+      _RenewalHistoryCardState();
+}
+
+class _RenewalHistoryCardState extends ConsumerState<_RenewalHistoryCard> {
+  bool _writing = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final sub = widget.sub;
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     final colors = context.appColors;
     final locale = Localizations.localeOf(context).toString();
     final renewalsAsync = ref.watch(renewalRecordsProvider(sub.id));
     final records = renewalsAsync.value ?? const <RenewalRecord>[];
+    final due = RenewalCalculator.currentRenewal(
+      sub.firstBillingDate,
+      sub.cycle,
+      today: ref.watch(todayProvider),
+    );
+    final saved = records.where((r) => r.dueDate == due).firstOrNull?.outcome;
+
+    Widget button(RenewalOutcome outcome, IconData icon, String label) {
+      final selected = outcome == saved;
+      return OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          backgroundColor: selected ? scheme.primaryContainer : null,
+          foregroundColor: selected ? scheme.onPrimaryContainer : null,
+        ),
+        onPressed: renewalsAsync.hasValue && !_writing
+            ? () => _record(due, outcome, undo: selected)
+            : null,
+        icon: Icon(icon, size: 18),
+        label: Semantics(selected: selected, child: Text(label)),
+      );
+    }
 
     // Lifetime total actually paid, per currency (the price/currency may
     // have changed over the subscription's life).
@@ -745,26 +795,39 @@ class _RenewalHistoryCard extends ConsumerWidget {
                     ],
                   ),
                 ),
+            const SizedBox(height: 12),
+            Text(
+              DateFormat.yMMMd(locale).format(due),
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _record(context, ref, RenewalOutcome.paid),
-                    icon: const Icon(Icons.check, size: 18),
-                    label: Text(l10n.markPaid),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () =>
-                        _record(context, ref, RenewalOutcome.skipped),
-                    icon: const Icon(Icons.skip_next, size: 18),
-                    label: Text(l10n.markSkipped),
-                  ),
-                ),
-              ],
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final paid = button(
+                  RenewalOutcome.paid,
+                  Icons.check,
+                  l10n.markPaid,
+                );
+                final skipped = button(
+                  RenewalOutcome.skipped,
+                  Icons.skip_next,
+                  l10n.markSkipped,
+                );
+                if (constraints.maxWidth < 300 ||
+                    MediaQuery.textScalerOf(context).scale(14) > 18) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [paid, const SizedBox(height: 8), skipped],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: paid),
+                    const SizedBox(width: 12),
+                    Expanded(child: skipped),
+                  ],
+                );
+              },
             ),
           ],
         ),
@@ -773,19 +836,19 @@ class _RenewalHistoryCard extends ConsumerWidget {
   }
 
   Future<void> _record(
-    BuildContext context,
-    WidgetRef ref,
-    RenewalOutcome outcome,
-  ) async {
-    Haptics.success();
-    final due = RenewalCalculator.nextRenewal(
-      sub.firstBillingDate,
-      sub.cycle,
-      after: DateTime.now(),
-    );
-    await ref
-        .read(subscriptionRepoProvider)
-        .recordRenewal(
+    DateTime due,
+    RenewalOutcome outcome, {
+    required bool undo,
+  }) async {
+    if (_writing) return;
+    setState(() => _writing = true);
+    final repo = ref.read(subscriptionRepoProvider);
+    final sub = widget.sub;
+    try {
+      if (undo) {
+        await repo.removeRenewal(sub.id, due);
+      } else {
+        await repo.recordRenewal(
           RenewalRecord(
             subscriptionId: sub.id,
             dueDate: due,
@@ -795,10 +858,15 @@ class _RenewalHistoryCard extends ConsumerWidget {
             recordedAt: DateTime.now(),
           ),
         );
-    if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.renewalRecorded)));
+      }
+      Haptics.success();
+      if (mounted && !undo) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.l10n.renewalRecorded)));
+      }
+    } finally {
+      if (mounted) setState(() => _writing = false);
     }
   }
 }
@@ -919,32 +987,17 @@ class _Actions extends ConsumerWidget {
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
     final l10n = context.l10n;
     Haptics.warning();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.deleteConfirmTitle),
-        content: Text(l10n.deleteConfirmBody(sub.name)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(l10n.deleteAction),
-          ),
-        ],
-      ),
+    final confirmed = await confirmDialog(
+      context,
+      l10n.deleteConfirmTitle,
+      l10n.deleteConfirmBody(sub.name),
+      destructiveAction: l10n.deleteAction,
     );
-    if (confirmed == true) {
+    if (confirmed && context.mounted) {
       Haptics.destructive();
       await ref.read(subscriptionRepoProvider).delete(sub.id);
+      // The subscription stream closes this route exactly once.
       await ImageStore.delete(sub.imagePath);
-      if (context.mounted) Navigator.of(context).pop();
     }
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -17,6 +18,9 @@ class PinService {
 
   static const _kHash = 'pinHash';
   static const _kSalt = 'pinSalt';
+  static const _kAttempts = 'pinAttempts';
+  static const _kUntil = 'pinLockedUntil';
+  static const _limit = 5;
 
   /// Number of digits the UI collects.
   static const pinLength = 4;
@@ -27,18 +31,60 @@ class PinService {
     final salt = _newSalt();
     await _prefs.setString(_kSalt, salt);
     await _prefs.setString(_kHash, _hash(pin, salt));
+    await resetAttempts();
   }
 
-  bool verify(String pin) {
+  bool verify(String pin, {DateTime? now}) {
+    now ??= DateTime.now();
+    if (lockoutRemaining(now: now) > Duration.zero) return false;
     final salt = _prefs.getString(_kSalt);
     final stored = _prefs.getString(_kHash);
     if (salt == null || stored == null || stored.isEmpty) return false;
-    return _constEquals(_hash(pin, salt), stored);
+    if (_constEquals(_hash(pin, salt), stored)) {
+      unawaited(resetAttempts());
+      return true;
+    }
+
+    // SharedPreferences updates its in-memory cache synchronously.
+    final attempts = (_prefs.getInt(_kAttempts) ?? 0) + 1;
+    unawaited(_prefs.setInt(_kAttempts, attempts));
+    if (attempts >= _limit) _startWait(now, _step(attempts));
+    return false;
+  }
+
+  static Duration _step(int attempts) {
+    final shift = (attempts - _limit).clamp(0, 5);
+    return Duration(seconds: min(30 << shift, 15 * 60));
+  }
+
+  void _startWait(DateTime now, Duration step) {
+    unawaited(_prefs.setInt(_kUntil, now.add(step).millisecondsSinceEpoch));
+  }
+
+  Duration lockoutRemaining({DateTime? now}) {
+    final until = _prefs.getInt(_kUntil);
+    if (until == null || !hasPin) return Duration.zero;
+    now ??= DateTime.now();
+    final left = until - now.millisecondsSinceEpoch;
+    if (left <= 0) return Duration.zero;
+
+    // Rebase after a clock rollback. Moving the clock forward can shorten a wait.
+    final step = _step(_prefs.getInt(_kAttempts) ?? 0);
+    if (left > step.inMilliseconds) {
+      _startWait(now, step);
+      return step;
+    }
+    return Duration(milliseconds: left);
+  }
+
+  Future<void> resetAttempts() async {
+    await Future.wait([_prefs.remove(_kAttempts), _prefs.remove(_kUntil)]);
   }
 
   Future<void> clear() async {
     await _prefs.remove(_kHash);
     await _prefs.remove(_kSalt);
+    await resetAttempts();
   }
 
   static String _hash(String pin, String salt) =>

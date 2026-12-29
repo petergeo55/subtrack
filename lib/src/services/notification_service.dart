@@ -1,54 +1,89 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
-import 'package:flutter_timezone/flutter_timezone.dart';
 
 import '../domain/logic/reminder_planner.dart';
 import '../domain/models/subscription.dart';
 
 /// Local renewal reminders.
 ///
-/// Strategy: we never schedule far into the future — on every app launch
-/// (and after reboot, via flutter_local_notifications' BOOT_COMPLETED
-/// receiver) we cancel everything and re-schedule the reminders for each
-/// subscription's *next* renewal. This keeps the alarm count tiny and
-/// self-heals after any missed state.
+/// Each refresh replaces pending alarms with the nearest reminders across
+/// all subscriptions. Locking also clears previously visible alerts.
 ///
 /// Exactness: uses `inexactAllowWhileIdle` by default — renewal reminders
 /// don't need second-precision, and this avoids the Android 14+
 /// SCHEDULE_EXACT_ALARM friction entirely (graceful behavior everywhere).
 class NotificationService {
-  NotificationService._();
+  NotificationService._() : _now = DateTime.now;
+
+  @visibleForTesting
+  NotificationService.forTesting({DateTime Function()? now})
+    : _now = now ?? DateTime.now;
+
+  final DateTime Function() _now;
 
   static final instance = NotificationService._();
 
   final _plugin = FlutterLocalNotificationsPlugin();
-  bool _initialized = false;
+  Future<void>? _initFuture;
+  Future<void> _queue = Future<void>.value();
+  int _generation = 0;
+  bool? _lastLockState;
+  String? _channelName;
 
   static const _channelId = 'renewal_reminders';
 
-  /// Fixed id for the monthly-summary notification. Far above any per-sub id
-  /// (`subId * 4 + slot`), so the two never collide.
+  // Leave room under Android's alarm limit for the separate monthly summary.
+  static const _maxRenewalReminders = 200;
   static const _summaryId = 1900000000;
 
-  Future<void> init() async {
-    if (_initialized) return;
+  Future<void> init() =>
+      _initFuture ??= _initialize().onError<Object>((error, stack) {
+        _initFuture = null;
+        Error.throwWithStackTrace(error, stack);
+      });
 
-    tzdata.initializeTimeZones();
-    try {
-      final name = await FlutterTimezone.getLocalTimezone();
-      tz.setLocalLocation(tz.getLocation(name));
-    } catch (_) {
-      // Fall back to the bundled default (UTC) — reminders still fire,
-      // possibly offset; better than crashing on exotic devices.
-    }
-
+  Future<void> _initialize() async {
     const initSettings = InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      android: AndroidInitializationSettings('ic_stat_subtrack'),
     );
-    await _plugin.initialize(initSettings);
-    _initialized = true;
+    if (await _plugin.initialize(
+          initSettings,
+          onDidReceiveNotificationResponse: _tap,
+        ) ==
+        false) {
+      throw StateError('Could not initialize local notifications');
+    }
+  }
+
+  final pendingTap = ValueNotifier<int?>(null);
+
+  void _tap(NotificationResponse response) {
+    final id = int.tryParse(response.payload ?? '');
+    if (id != null && id > 0) pendingTap.value = id;
+  }
+
+  Future<void> checkLaunch() async {
+    try {
+      await init();
+      final launch = await _plugin.getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp == true &&
+          launch?.notificationResponse != null &&
+          pendingTap.value == null) {
+        _tap(launch!.notificationResponse!);
+      }
+    } catch (_) {
+      // Opening the app never depends on notification support.
+    }
+  }
+
+  Future<void> enableNotifications() async {
+    if (!await requestPermission()) {
+      await const MethodChannel(
+        'subtrack/secure_window',
+      ).invokeMethod<void>('openNotificationSettings');
+    }
   }
 
   /// Android 13+ runtime permission. Returns whether notifications are
@@ -72,8 +107,8 @@ class NotificationService {
     return await android?.areNotificationsEnabled() ?? false;
   }
 
-  /// Cancels and re-schedules everything. Call on launch, after any
-  /// subscription mutation, and after import.
+  /// Serialize refreshes so an older run can't add alarms after a newer
+  /// run has cleared them. Superseded runs stop at the next opportunity.
   Future<void> rescheduleAll(
     List<Subscription> subscriptions, {
     required String Function(PlannedReminder reminder, Subscription sub)
@@ -87,39 +122,81 @@ class NotificationService {
     String? summaryTitle,
     String? summaryBody,
     int reminderHour = ReminderPlanner.defaultHour,
-  }) async {
-    if (!_initialized) await init();
-    await _plugin.cancelAll();
+  }) {
+    final generation = ++_generation;
+    final run = _queue.then((_) async {
+      if (generation != _generation) return;
+      await init();
+      if (generation != _generation) return;
+      // On locking (including first refresh after an upgrade), remove any
+      // already posted names and amounts. Otherwise keep unread alerts.
+      if (hideOnLockScreen && _lastLockState != true) {
+        await _plugin.cancelAll();
+      } else {
+        await _plugin.cancelAllPendingNotifications();
+      }
+      _lastLockState = hideOnLockScreen;
+      if (generation != _generation) return;
 
-    final now = DateTime.now();
-    final details = NotificationDetails(
-      android: AndroidNotificationDetails(
-        _channelId,
-        channelName,
-        channelDescription: channelDescription,
-        importance: Importance.high,
-        priority: Priority.high,
-        category: AndroidNotificationCategory.reminder,
-        // Reminders name the service and its price. With the app lock on, the
-        // user has said this is private — keep it off the lock screen too.
-        visibility: hideOnLockScreen
-            ? NotificationVisibility.secret
-            : NotificationVisibility.private,
-      ),
-    );
+      // Android allows an existing channel's localized name to be updated.
+      // The per-notification "update" action alone cannot create a channel.
+      if (subscriptions.isNotEmpty && _channelName != channelName) {
+        final android = _plugin
+            .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin
+            >();
+        try {
+          await android?.createNotificationChannel(
+            AndroidNotificationChannel(
+              _channelId,
+              channelName,
+              description: channelDescription,
+              importance: Importance.high,
+            ),
+          );
+          _channelName = channelName;
+        } catch (_) {
+          // Scheduling can still create a missing channel.
+        }
+        if (generation != _generation) return;
+      }
 
-    for (final sub in subscriptions) {
-      for (final planned in ReminderPlanner.plan(
-        sub,
-        now: now,
-        hour: reminderHour,
-      )) {
+      final now = _now();
+      final details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channelId,
+          channelName,
+          channelDescription: channelDescription,
+          importance: Importance.high,
+          priority: Priority.high,
+          color: const Color(0xFF4F46E5),
+          category: AndroidNotificationCategory.reminder,
+          // Reminders name the service and its price. With the app lock on, the
+          // user has said this is private — keep it off the lock screen too.
+          visibility: hideOnLockScreen
+              ? NotificationVisibility.secret
+              : NotificationVisibility.private,
+        ),
+      );
+
+      final reminders = [
+        for (final sub in subscriptions)
+          for (final planned in ReminderPlanner.plan(
+            sub,
+            now: now,
+            hour: reminderHour,
+          ))
+            (planned: planned, sub: sub),
+      ]..sort((a, b) => a.planned.fireAt.compareTo(b.planned.fireAt));
+
+      for (final (:planned, :sub) in reminders.take(_maxRenewalReminders)) {
+        if (generation != _generation) return;
         try {
           await _plugin.zonedSchedule(
             planned.notificationId,
             titleBuilder(planned, sub),
             bodyBuilder(planned, sub),
-            tz.TZDateTime.from(planned.fireAt, tz.local),
+            tz.TZDateTime.from(planned.fireAt, tz.UTC),
             details,
             androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
             payload: '${sub.id}',
@@ -128,55 +205,39 @@ class NotificationService {
           // One bad schedule must not break the rest. Never log the service
           // name in release — logcat is not the place for the user's finances.
           if (kDebugMode) {
-            debugPrint('Failed to schedule reminder for ${sub.name}: $e');
+            debugPrint('Failed to schedule reminder (${e.runtimeType})');
           }
         }
       }
-    }
 
-    // Start-of-month recap. Scheduled after cancelAll() above so it survives
-    // each reschedule; the body is precomputed (recurring spend is stable).
-    if (monthlySummaryEnabled && summaryTitle != null && summaryBody != null) {
-      final fireAt = now.month == 12
-          ? DateTime(now.year + 1, 1, 1, reminderHour.clamp(0, 23))
-          : DateTime(now.year, now.month + 1, 1, reminderHour.clamp(0, 23));
-      try {
-        await _plugin.zonedSchedule(
-          _summaryId,
-          summaryTitle,
-          summaryBody,
-          tz.TZDateTime.from(fireAt, tz.local),
-          details,
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        );
-      } catch (_) {
-        // Best-effort — a failed summary must not break renewal reminders.
+      if (generation != _generation) return;
+      if (monthlySummaryEnabled &&
+          subscriptions.isNotEmpty &&
+          summaryTitle != null &&
+          summaryBody != null) {
+        // A midnight refresh on the first also cancels this morning's alarm.
+        final hour = reminderHour.clamp(0, 23);
+        final first = DateTime(now.year, now.month, 1, hour);
+        final fireAt = first.isAfter(now)
+            ? first
+            : DateTime(now.year, now.month + 1, 1, hour);
+        try {
+          await _plugin.zonedSchedule(
+            _summaryId,
+            summaryTitle,
+            summaryBody,
+            tz.TZDateTime.from(fireAt, tz.UTC),
+            details,
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          );
+        } catch (_) {
+          // Best-effort — a failed summary must not break renewal reminders.
+        }
       }
-    }
-  }
+    });
 
-  Future<void> cancelForSubscription(int subscriptionId) async {
-    if (!_initialized) return;
-    for (final slot in const [0, 1, 2, 3]) {
-      await _plugin.cancel((subscriptionId * 4 + slot) & 0x7fffffff);
-    }
-  }
-
-  /// Demo notification used by the screenshots plan.
-  Future<void> showDemo(String title, String body) async {
-    if (!_initialized) await init();
-    await _plugin.show(
-      999999999,
-      title,
-      body,
-      const NotificationDetails(
-        android: AndroidNotificationDetails(
-          _channelId,
-          'Renewal reminders',
-          importance: Importance.high,
-          priority: Priority.high,
-        ),
-      ),
-    );
+    // Report errors to this caller while keeping the queue usable.
+    _queue = run.catchError((Object _) {});
+    return run;
   }
 }

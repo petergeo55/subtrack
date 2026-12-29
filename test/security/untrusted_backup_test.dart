@@ -26,6 +26,48 @@ Map<String, Object?> _sub([Map<String, Object?> overrides = const {}]) => {
 
 void main() {
   group('malicious backup import', () {
+    test('blank names are rejected even with Unicode spaces', () {
+      for (final partner in [false, true]) {
+        const spaces = ' \t\u00a0';
+        expect(() => BackupCodec.decodeJson(jsonEncode({
+          'app': 'Subtrack', 'version': 2,
+          'subscriptions': [_sub({if (!partner) 'name': spaces})],
+          if (partner) 'partners': [{'id': 1, 'subscriptionId': 1, 'name': spaces}],
+        })), throwsA(isA<BackupFormatException>()));
+      }
+    });
+
+    test('invalid references cannot silently discard restored history', () {
+      for (final row in [
+        {'priceChanges': [{'subscriptionId': 2, 'changedAt': '2026-01-20'}]},
+        {'renewals': [{'subscriptionId': 2, 'dueDate': '2026-01-20'}]},
+        {'partners': [{'subscriptionId': 2, 'id': 5, 'name': 'A'}]},
+        {'partnerPayments': [{'partnerId': 5, 'periodDue': '2026-01-20'}]},
+        {'subscriptions': [_sub(), _sub()]},
+      ]) {
+        expect(() => BackupCodec.decodeJson(jsonEncode({
+          'app': 'Subtrack', 'version': 2, 'subscriptions': [_sub()], ...row,
+        })), throwsA(isA<BackupFormatException>()));
+      }
+    });
+
+    test('missing subscription list cannot replace the database', () {
+      expect(
+        () => BackupCodec.decodeJson('{"app":"Subtrack","version":2}'),
+        throwsA(isA<BackupFormatException>()),
+      );
+      expect(BackupCodec.decodeJson(_backup([])).subscriptions, isEmpty);
+    });
+    test('impossible billing date cannot roll forward silently', () {
+      expect(
+        () => BackupCodec.decodeJson(
+          _backup([
+            _sub({'firstBillingDate': '2026-02-31'}),
+          ]),
+        ),
+        throwsA(isA<BackupFormatException>()),
+      );
+    });
     test(
       'string in remindDaysBefore is rejected at decode, not deep in the DB',
       () {
@@ -218,6 +260,8 @@ void main() {
         '+1+1',
         '-1+1',
         '@SUM(A1:A9)',
+        '  =1+1',
+        '\n=1+1',
       ]) {
         final csv = BackupCodec.encodeCsv([named(payload)]);
         final dataRow = csv.split('\r\n')[1];

@@ -1181,6 +1181,8 @@ class $PriceChangesTable extends PriceChanges
     false,
     type: DriftSqlType.int,
     requiredDuringInsert: true,
+    $customConstraints:
+        'NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE',
   );
   static const VerificationMeta _oldPriceMinorMeta = const VerificationMeta(
     'oldPriceMinor',
@@ -1549,6 +1551,8 @@ class $RenewalRecordsTable extends RenewalRecords
     false,
     type: DriftSqlType.int,
     requiredDuringInsert: true,
+    $customConstraints:
+        'NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE',
   );
   static const VerificationMeta _dueDateMeta = const VerificationMeta(
     'dueDate',
@@ -2030,6 +2034,8 @@ class $PartnersTable extends Partners
     false,
     type: DriftSqlType.int,
     requiredDuringInsert: true,
+    $customConstraints:
+        'NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE',
   );
   static const VerificationMeta _nameMeta = const VerificationMeta('name');
   @override
@@ -2392,6 +2398,7 @@ class $PartnerPaymentsTable extends PartnerPayments
     false,
     type: DriftSqlType.int,
     requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL REFERENCES partners(id) ON DELETE CASCADE',
   );
   static const VerificationMeta _periodDueMeta = const VerificationMeta(
     'periodDue',
@@ -2903,6 +2910,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     this,
   );
   late final $FxRatesTable fxRates = $FxRatesTable(this);
+  late final Index renewalPeriod = Index(
+    'renewal_period',
+    'CREATE UNIQUE INDEX renewal_period ON renewal_records (subscription_id, due_date)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2914,7 +2925,39 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     partners,
     partnerPayments,
     fxRates,
+    renewalPeriod,
   ];
+  @override
+  StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'subscriptions',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('price_changes', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'subscriptions',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('renewal_records', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'subscriptions',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('partners', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'partners',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('partner_payments', kind: UpdateKind.delete)],
+    ),
+  ]);
 }
 
 typedef $$SubscriptionsTableCreateCompanionBuilder =
@@ -2963,6 +3006,79 @@ typedef $$SubscriptionsTableUpdateCompanionBuilder =
       Value<bool> remindersEnabled,
       Value<DateTime> createdAt,
     });
+
+final class $$SubscriptionsTableReferences
+    extends
+        BaseReferences<_$AppDatabase, $SubscriptionsTable, SubscriptionRow> {
+  $$SubscriptionsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static MultiTypedResultKey<$PriceChangesTable, List<PriceChangeRow>>
+  _priceChangesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.priceChanges,
+    aliasName: $_aliasNameGenerator(
+      db.subscriptions.id,
+      db.priceChanges.subscriptionId,
+    ),
+  );
+
+  $$PriceChangesTableProcessedTableManager get priceChangesRefs {
+    final manager = $$PriceChangesTableTableManager(
+      $_db,
+      $_db.priceChanges,
+    ).filter((f) => f.subscriptionId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_priceChangesRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$RenewalRecordsTable, List<RenewalRecordRow>>
+  _renewalRecordsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.renewalRecords,
+    aliasName: $_aliasNameGenerator(
+      db.subscriptions.id,
+      db.renewalRecords.subscriptionId,
+    ),
+  );
+
+  $$RenewalRecordsTableProcessedTableManager get renewalRecordsRefs {
+    final manager = $$RenewalRecordsTableTableManager(
+      $_db,
+      $_db.renewalRecords,
+    ).filter((f) => f.subscriptionId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_renewalRecordsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$PartnersTable, List<PartnerRow>>
+  _partnersRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.partners,
+    aliasName: $_aliasNameGenerator(
+      db.subscriptions.id,
+      db.partners.subscriptionId,
+    ),
+  );
+
+  $$PartnersTableProcessedTableManager get partnersRefs {
+    final manager = $$PartnersTableTableManager(
+      $_db,
+      $_db.partners,
+    ).filter((f) => f.subscriptionId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_partnersRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
 
 class $$SubscriptionsTableFilterComposer
     extends Composer<_$AppDatabase, $SubscriptionsTable> {
@@ -3074,6 +3190,81 @@ class $$SubscriptionsTableFilterComposer
     column: $table.createdAt,
     builder: (column) => ColumnFilters(column),
   );
+
+  Expression<bool> priceChangesRefs(
+    Expression<bool> Function($$PriceChangesTableFilterComposer f) f,
+  ) {
+    final $$PriceChangesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.priceChanges,
+      getReferencedColumn: (t) => t.subscriptionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PriceChangesTableFilterComposer(
+            $db: $db,
+            $table: $db.priceChanges,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> renewalRecordsRefs(
+    Expression<bool> Function($$RenewalRecordsTableFilterComposer f) f,
+  ) {
+    final $$RenewalRecordsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.renewalRecords,
+      getReferencedColumn: (t) => t.subscriptionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RenewalRecordsTableFilterComposer(
+            $db: $db,
+            $table: $db.renewalRecords,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> partnersRefs(
+    Expression<bool> Function($$PartnersTableFilterComposer f) f,
+  ) {
+    final $$PartnersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.partners,
+      getReferencedColumn: (t) => t.subscriptionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PartnersTableFilterComposer(
+            $db: $db,
+            $table: $db.partners,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$SubscriptionsTableOrderingComposer
@@ -3272,6 +3463,81 @@ class $$SubscriptionsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  Expression<T> priceChangesRefs<T extends Object>(
+    Expression<T> Function($$PriceChangesTableAnnotationComposer a) f,
+  ) {
+    final $$PriceChangesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.priceChanges,
+      getReferencedColumn: (t) => t.subscriptionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PriceChangesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.priceChanges,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> renewalRecordsRefs<T extends Object>(
+    Expression<T> Function($$RenewalRecordsTableAnnotationComposer a) f,
+  ) {
+    final $$RenewalRecordsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.renewalRecords,
+      getReferencedColumn: (t) => t.subscriptionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RenewalRecordsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.renewalRecords,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> partnersRefs<T extends Object>(
+    Expression<T> Function($$PartnersTableAnnotationComposer a) f,
+  ) {
+    final $$PartnersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.partners,
+      getReferencedColumn: (t) => t.subscriptionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PartnersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.partners,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$SubscriptionsTableTableManager
@@ -3285,12 +3551,13 @@ class $$SubscriptionsTableTableManager
           $$SubscriptionsTableAnnotationComposer,
           $$SubscriptionsTableCreateCompanionBuilder,
           $$SubscriptionsTableUpdateCompanionBuilder,
-          (
-            SubscriptionRow,
-            BaseReferences<_$AppDatabase, $SubscriptionsTable, SubscriptionRow>,
-          ),
+          (SubscriptionRow, $$SubscriptionsTableReferences),
           SubscriptionRow,
-          PrefetchHooks Function()
+          PrefetchHooks Function({
+            bool priceChangesRefs,
+            bool renewalRecordsRefs,
+            bool partnersRefs,
+          })
         > {
   $$SubscriptionsTableTableManager(_$AppDatabase db, $SubscriptionsTable table)
     : super(
@@ -3392,9 +3659,96 @@ class $$SubscriptionsTableTableManager
                 createdAt: createdAt,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$SubscriptionsTableReferences(db, table, e),
+                ),
+              )
               .toList(),
-          prefetchHooksCallback: null,
+          prefetchHooksCallback:
+              ({
+                priceChangesRefs = false,
+                renewalRecordsRefs = false,
+                partnersRefs = false,
+              }) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (priceChangesRefs) db.priceChanges,
+                    if (renewalRecordsRefs) db.renewalRecords,
+                    if (partnersRefs) db.partners,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (priceChangesRefs)
+                        await $_getPrefetchedData<
+                          SubscriptionRow,
+                          $SubscriptionsTable,
+                          PriceChangeRow
+                        >(
+                          currentTable: table,
+                          referencedTable: $$SubscriptionsTableReferences
+                              ._priceChangesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$SubscriptionsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).priceChangesRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.subscriptionId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
+                      if (renewalRecordsRefs)
+                        await $_getPrefetchedData<
+                          SubscriptionRow,
+                          $SubscriptionsTable,
+                          RenewalRecordRow
+                        >(
+                          currentTable: table,
+                          referencedTable: $$SubscriptionsTableReferences
+                              ._renewalRecordsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$SubscriptionsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).renewalRecordsRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.subscriptionId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
+                      if (partnersRefs)
+                        await $_getPrefetchedData<
+                          SubscriptionRow,
+                          $SubscriptionsTable,
+                          PartnerRow
+                        >(
+                          currentTable: table,
+                          referencedTable: $$SubscriptionsTableReferences
+                              ._partnersRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$SubscriptionsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).partnersRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.subscriptionId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
+              },
         ),
       );
 }
@@ -3409,12 +3763,13 @@ typedef $$SubscriptionsTableProcessedTableManager =
       $$SubscriptionsTableAnnotationComposer,
       $$SubscriptionsTableCreateCompanionBuilder,
       $$SubscriptionsTableUpdateCompanionBuilder,
-      (
-        SubscriptionRow,
-        BaseReferences<_$AppDatabase, $SubscriptionsTable, SubscriptionRow>,
-      ),
+      (SubscriptionRow, $$SubscriptionsTableReferences),
       SubscriptionRow,
-      PrefetchHooks Function()
+      PrefetchHooks Function({
+        bool priceChangesRefs,
+        bool renewalRecordsRefs,
+        bool partnersRefs,
+      })
     >;
 typedef $$PriceChangesTableCreateCompanionBuilder =
     PriceChangesCompanion Function({
@@ -3433,6 +3788,33 @@ typedef $$PriceChangesTableUpdateCompanionBuilder =
       Value<DateTime> changedAt,
     });
 
+final class $$PriceChangesTableReferences
+    extends BaseReferences<_$AppDatabase, $PriceChangesTable, PriceChangeRow> {
+  $$PriceChangesTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $SubscriptionsTable _subscriptionIdTable(_$AppDatabase db) =>
+      db.subscriptions.createAlias(
+        $_aliasNameGenerator(
+          db.priceChanges.subscriptionId,
+          db.subscriptions.id,
+        ),
+      );
+
+  $$SubscriptionsTableProcessedTableManager get subscriptionId {
+    final $_column = $_itemColumn<int>('subscription_id')!;
+
+    final manager = $$SubscriptionsTableTableManager(
+      $_db,
+      $_db.subscriptions,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_subscriptionIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
 class $$PriceChangesTableFilterComposer
     extends Composer<_$AppDatabase, $PriceChangesTable> {
   $$PriceChangesTableFilterComposer({
@@ -3444,11 +3826,6 @@ class $$PriceChangesTableFilterComposer
   });
   ColumnFilters<int> get id => $composableBuilder(
     column: $table.id,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get subscriptionId => $composableBuilder(
-    column: $table.subscriptionId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3466,6 +3843,29 @@ class $$PriceChangesTableFilterComposer
     column: $table.changedAt,
     builder: (column) => ColumnFilters(column),
   );
+
+  $$SubscriptionsTableFilterComposer get subscriptionId {
+    final $$SubscriptionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.subscriptionId,
+      referencedTable: $db.subscriptions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SubscriptionsTableFilterComposer(
+            $db: $db,
+            $table: $db.subscriptions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$PriceChangesTableOrderingComposer
@@ -3479,11 +3879,6 @@ class $$PriceChangesTableOrderingComposer
   });
   ColumnOrderings<int> get id => $composableBuilder(
     column: $table.id,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get subscriptionId => $composableBuilder(
-    column: $table.subscriptionId,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -3501,6 +3896,29 @@ class $$PriceChangesTableOrderingComposer
     column: $table.changedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  $$SubscriptionsTableOrderingComposer get subscriptionId {
+    final $$SubscriptionsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.subscriptionId,
+      referencedTable: $db.subscriptions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SubscriptionsTableOrderingComposer(
+            $db: $db,
+            $table: $db.subscriptions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$PriceChangesTableAnnotationComposer
@@ -3515,11 +3933,6 @@ class $$PriceChangesTableAnnotationComposer
   GeneratedColumn<int> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
 
-  GeneratedColumn<int> get subscriptionId => $composableBuilder(
-    column: $table.subscriptionId,
-    builder: (column) => column,
-  );
-
   GeneratedColumn<int> get oldPriceMinor => $composableBuilder(
     column: $table.oldPriceMinor,
     builder: (column) => column,
@@ -3532,6 +3945,29 @@ class $$PriceChangesTableAnnotationComposer
 
   GeneratedColumn<DateTime> get changedAt =>
       $composableBuilder(column: $table.changedAt, builder: (column) => column);
+
+  $$SubscriptionsTableAnnotationComposer get subscriptionId {
+    final $$SubscriptionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.subscriptionId,
+      referencedTable: $db.subscriptions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SubscriptionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.subscriptions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$PriceChangesTableTableManager
@@ -3545,12 +3981,9 @@ class $$PriceChangesTableTableManager
           $$PriceChangesTableAnnotationComposer,
           $$PriceChangesTableCreateCompanionBuilder,
           $$PriceChangesTableUpdateCompanionBuilder,
-          (
-            PriceChangeRow,
-            BaseReferences<_$AppDatabase, $PriceChangesTable, PriceChangeRow>,
-          ),
+          (PriceChangeRow, $$PriceChangesTableReferences),
           PriceChangeRow,
-          PrefetchHooks Function()
+          PrefetchHooks Function({bool subscriptionId})
         > {
   $$PriceChangesTableTableManager(_$AppDatabase db, $PriceChangesTable table)
     : super(
@@ -3592,9 +4025,54 @@ class $$PriceChangesTableTableManager
                 changedAt: changedAt,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$PriceChangesTableReferences(db, table, e),
+                ),
+              )
               .toList(),
-          prefetchHooksCallback: null,
+          prefetchHooksCallback: ({subscriptionId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (subscriptionId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.subscriptionId,
+                                referencedTable: $$PriceChangesTableReferences
+                                    ._subscriptionIdTable(db),
+                                referencedColumn: $$PriceChangesTableReferences
+                                    ._subscriptionIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
         ),
       );
 }
@@ -3609,12 +4087,9 @@ typedef $$PriceChangesTableProcessedTableManager =
       $$PriceChangesTableAnnotationComposer,
       $$PriceChangesTableCreateCompanionBuilder,
       $$PriceChangesTableUpdateCompanionBuilder,
-      (
-        PriceChangeRow,
-        BaseReferences<_$AppDatabase, $PriceChangesTable, PriceChangeRow>,
-      ),
+      (PriceChangeRow, $$PriceChangesTableReferences),
       PriceChangeRow,
-      PrefetchHooks Function()
+      PrefetchHooks Function({bool subscriptionId})
     >;
 typedef $$RenewalRecordsTableCreateCompanionBuilder =
     RenewalRecordsCompanion Function({
@@ -3637,6 +4112,38 @@ typedef $$RenewalRecordsTableUpdateCompanionBuilder =
       Value<DateTime> recordedAt,
     });
 
+final class $$RenewalRecordsTableReferences
+    extends
+        BaseReferences<_$AppDatabase, $RenewalRecordsTable, RenewalRecordRow> {
+  $$RenewalRecordsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $SubscriptionsTable _subscriptionIdTable(_$AppDatabase db) =>
+      db.subscriptions.createAlias(
+        $_aliasNameGenerator(
+          db.renewalRecords.subscriptionId,
+          db.subscriptions.id,
+        ),
+      );
+
+  $$SubscriptionsTableProcessedTableManager get subscriptionId {
+    final $_column = $_itemColumn<int>('subscription_id')!;
+
+    final manager = $$SubscriptionsTableTableManager(
+      $_db,
+      $_db.subscriptions,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_subscriptionIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
 class $$RenewalRecordsTableFilterComposer
     extends Composer<_$AppDatabase, $RenewalRecordsTable> {
   $$RenewalRecordsTableFilterComposer({
@@ -3648,11 +4155,6 @@ class $$RenewalRecordsTableFilterComposer
   });
   ColumnFilters<int> get id => $composableBuilder(
     column: $table.id,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get subscriptionId => $composableBuilder(
-    column: $table.subscriptionId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3681,6 +4183,29 @@ class $$RenewalRecordsTableFilterComposer
     column: $table.recordedAt,
     builder: (column) => ColumnFilters(column),
   );
+
+  $$SubscriptionsTableFilterComposer get subscriptionId {
+    final $$SubscriptionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.subscriptionId,
+      referencedTable: $db.subscriptions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SubscriptionsTableFilterComposer(
+            $db: $db,
+            $table: $db.subscriptions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$RenewalRecordsTableOrderingComposer
@@ -3694,11 +4219,6 @@ class $$RenewalRecordsTableOrderingComposer
   });
   ColumnOrderings<int> get id => $composableBuilder(
     column: $table.id,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get subscriptionId => $composableBuilder(
-    column: $table.subscriptionId,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -3726,6 +4246,29 @@ class $$RenewalRecordsTableOrderingComposer
     column: $table.recordedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  $$SubscriptionsTableOrderingComposer get subscriptionId {
+    final $$SubscriptionsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.subscriptionId,
+      referencedTable: $db.subscriptions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SubscriptionsTableOrderingComposer(
+            $db: $db,
+            $table: $db.subscriptions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$RenewalRecordsTableAnnotationComposer
@@ -3739,11 +4282,6 @@ class $$RenewalRecordsTableAnnotationComposer
   });
   GeneratedColumn<int> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
-
-  GeneratedColumn<int> get subscriptionId => $composableBuilder(
-    column: $table.subscriptionId,
-    builder: (column) => column,
-  );
 
   GeneratedColumn<DateTime> get dueDate =>
       $composableBuilder(column: $table.dueDate, builder: (column) => column);
@@ -3765,6 +4303,29 @@ class $$RenewalRecordsTableAnnotationComposer
     column: $table.recordedAt,
     builder: (column) => column,
   );
+
+  $$SubscriptionsTableAnnotationComposer get subscriptionId {
+    final $$SubscriptionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.subscriptionId,
+      referencedTable: $db.subscriptions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SubscriptionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.subscriptions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$RenewalRecordsTableTableManager
@@ -3778,16 +4339,9 @@ class $$RenewalRecordsTableTableManager
           $$RenewalRecordsTableAnnotationComposer,
           $$RenewalRecordsTableCreateCompanionBuilder,
           $$RenewalRecordsTableUpdateCompanionBuilder,
-          (
-            RenewalRecordRow,
-            BaseReferences<
-              _$AppDatabase,
-              $RenewalRecordsTable,
-              RenewalRecordRow
-            >,
-          ),
+          (RenewalRecordRow, $$RenewalRecordsTableReferences),
           RenewalRecordRow,
-          PrefetchHooks Function()
+          PrefetchHooks Function({bool subscriptionId})
         > {
   $$RenewalRecordsTableTableManager(
     _$AppDatabase db,
@@ -3839,9 +4393,55 @@ class $$RenewalRecordsTableTableManager
                 recordedAt: recordedAt,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$RenewalRecordsTableReferences(db, table, e),
+                ),
+              )
               .toList(),
-          prefetchHooksCallback: null,
+          prefetchHooksCallback: ({subscriptionId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (subscriptionId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.subscriptionId,
+                                referencedTable: $$RenewalRecordsTableReferences
+                                    ._subscriptionIdTable(db),
+                                referencedColumn:
+                                    $$RenewalRecordsTableReferences
+                                        ._subscriptionIdTable(db)
+                                        .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
         ),
       );
 }
@@ -3856,12 +4456,9 @@ typedef $$RenewalRecordsTableProcessedTableManager =
       $$RenewalRecordsTableAnnotationComposer,
       $$RenewalRecordsTableCreateCompanionBuilder,
       $$RenewalRecordsTableUpdateCompanionBuilder,
-      (
-        RenewalRecordRow,
-        BaseReferences<_$AppDatabase, $RenewalRecordsTable, RenewalRecordRow>,
-      ),
+      (RenewalRecordRow, $$RenewalRecordsTableReferences),
       RenewalRecordRow,
-      PrefetchHooks Function()
+      PrefetchHooks Function({bool subscriptionId})
     >;
 typedef $$PartnersTableCreateCompanionBuilder =
     PartnersCompanion Function({
@@ -3880,6 +4477,53 @@ typedef $$PartnersTableUpdateCompanionBuilder =
       Value<DateTime> createdAt,
     });
 
+final class $$PartnersTableReferences
+    extends BaseReferences<_$AppDatabase, $PartnersTable, PartnerRow> {
+  $$PartnersTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $SubscriptionsTable _subscriptionIdTable(_$AppDatabase db) =>
+      db.subscriptions.createAlias(
+        $_aliasNameGenerator(db.partners.subscriptionId, db.subscriptions.id),
+      );
+
+  $$SubscriptionsTableProcessedTableManager get subscriptionId {
+    final $_column = $_itemColumn<int>('subscription_id')!;
+
+    final manager = $$SubscriptionsTableTableManager(
+      $_db,
+      $_db.subscriptions,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_subscriptionIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static MultiTypedResultKey<$PartnerPaymentsTable, List<PartnerPaymentRow>>
+  _partnerPaymentsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.partnerPayments,
+    aliasName: $_aliasNameGenerator(
+      db.partners.id,
+      db.partnerPayments.partnerId,
+    ),
+  );
+
+  $$PartnerPaymentsTableProcessedTableManager get partnerPaymentsRefs {
+    final manager = $$PartnerPaymentsTableTableManager(
+      $_db,
+      $_db.partnerPayments,
+    ).filter((f) => f.partnerId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _partnerPaymentsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
 class $$PartnersTableFilterComposer
     extends Composer<_$AppDatabase, $PartnersTable> {
   $$PartnersTableFilterComposer({
@@ -3891,11 +4535,6 @@ class $$PartnersTableFilterComposer
   });
   ColumnFilters<int> get id => $composableBuilder(
     column: $table.id,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get subscriptionId => $composableBuilder(
-    column: $table.subscriptionId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3913,6 +4552,54 @@ class $$PartnersTableFilterComposer
     column: $table.createdAt,
     builder: (column) => ColumnFilters(column),
   );
+
+  $$SubscriptionsTableFilterComposer get subscriptionId {
+    final $$SubscriptionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.subscriptionId,
+      referencedTable: $db.subscriptions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SubscriptionsTableFilterComposer(
+            $db: $db,
+            $table: $db.subscriptions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<bool> partnerPaymentsRefs(
+    Expression<bool> Function($$PartnerPaymentsTableFilterComposer f) f,
+  ) {
+    final $$PartnerPaymentsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.partnerPayments,
+      getReferencedColumn: (t) => t.partnerId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PartnerPaymentsTableFilterComposer(
+            $db: $db,
+            $table: $db.partnerPayments,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$PartnersTableOrderingComposer
@@ -3926,11 +4613,6 @@ class $$PartnersTableOrderingComposer
   });
   ColumnOrderings<int> get id => $composableBuilder(
     column: $table.id,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get subscriptionId => $composableBuilder(
-    column: $table.subscriptionId,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -3948,6 +4630,29 @@ class $$PartnersTableOrderingComposer
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  $$SubscriptionsTableOrderingComposer get subscriptionId {
+    final $$SubscriptionsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.subscriptionId,
+      referencedTable: $db.subscriptions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SubscriptionsTableOrderingComposer(
+            $db: $db,
+            $table: $db.subscriptions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$PartnersTableAnnotationComposer
@@ -3962,11 +4667,6 @@ class $$PartnersTableAnnotationComposer
   GeneratedColumn<int> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
 
-  GeneratedColumn<int> get subscriptionId => $composableBuilder(
-    column: $table.subscriptionId,
-    builder: (column) => column,
-  );
-
   GeneratedColumn<String> get name =>
       $composableBuilder(column: $table.name, builder: (column) => column);
 
@@ -3977,6 +4677,54 @@ class $$PartnersTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  $$SubscriptionsTableAnnotationComposer get subscriptionId {
+    final $$SubscriptionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.subscriptionId,
+      referencedTable: $db.subscriptions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SubscriptionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.subscriptions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<T> partnerPaymentsRefs<T extends Object>(
+    Expression<T> Function($$PartnerPaymentsTableAnnotationComposer a) f,
+  ) {
+    final $$PartnerPaymentsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.partnerPayments,
+      getReferencedColumn: (t) => t.partnerId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PartnerPaymentsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.partnerPayments,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$PartnersTableTableManager
@@ -3990,12 +4738,12 @@ class $$PartnersTableTableManager
           $$PartnersTableAnnotationComposer,
           $$PartnersTableCreateCompanionBuilder,
           $$PartnersTableUpdateCompanionBuilder,
-          (
-            PartnerRow,
-            BaseReferences<_$AppDatabase, $PartnersTable, PartnerRow>,
-          ),
+          (PartnerRow, $$PartnersTableReferences),
           PartnerRow,
-          PrefetchHooks Function()
+          PrefetchHooks Function({
+            bool subscriptionId,
+            bool partnerPaymentsRefs,
+          })
         > {
   $$PartnersTableTableManager(_$AppDatabase db, $PartnersTable table)
     : super(
@@ -4037,9 +4785,79 @@ class $$PartnersTableTableManager
                 createdAt: createdAt,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$PartnersTableReferences(db, table, e),
+                ),
+              )
               .toList(),
-          prefetchHooksCallback: null,
+          prefetchHooksCallback:
+              ({subscriptionId = false, partnerPaymentsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (partnerPaymentsRefs) db.partnerPayments,
+                  ],
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (subscriptionId) {
+                          state =
+                              state.withJoin(
+                                    currentTable: table,
+                                    currentColumn: table.subscriptionId,
+                                    referencedTable: $$PartnersTableReferences
+                                        ._subscriptionIdTable(db),
+                                    referencedColumn: $$PartnersTableReferences
+                                        ._subscriptionIdTable(db)
+                                        .id,
+                                  )
+                                  as T;
+                        }
+
+                        return state;
+                      },
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (partnerPaymentsRefs)
+                        await $_getPrefetchedData<
+                          PartnerRow,
+                          $PartnersTable,
+                          PartnerPaymentRow
+                        >(
+                          currentTable: table,
+                          referencedTable: $$PartnersTableReferences
+                              ._partnerPaymentsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$PartnersTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).partnerPaymentsRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.partnerId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
+              },
         ),
       );
 }
@@ -4054,9 +4872,9 @@ typedef $$PartnersTableProcessedTableManager =
       $$PartnersTableAnnotationComposer,
       $$PartnersTableCreateCompanionBuilder,
       $$PartnersTableUpdateCompanionBuilder,
-      (PartnerRow, BaseReferences<_$AppDatabase, $PartnersTable, PartnerRow>),
+      (PartnerRow, $$PartnersTableReferences),
       PartnerRow,
-      PrefetchHooks Function()
+      PrefetchHooks Function({bool subscriptionId, bool partnerPaymentsRefs})
     >;
 typedef $$PartnerPaymentsTableCreateCompanionBuilder =
     PartnerPaymentsCompanion Function({
@@ -4073,6 +4891,39 @@ typedef $$PartnerPaymentsTableUpdateCompanionBuilder =
       Value<DateTime> paidAt,
     });
 
+final class $$PartnerPaymentsTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $PartnerPaymentsTable,
+          PartnerPaymentRow
+        > {
+  $$PartnerPaymentsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $PartnersTable _partnerIdTable(_$AppDatabase db) =>
+      db.partners.createAlias(
+        $_aliasNameGenerator(db.partnerPayments.partnerId, db.partners.id),
+      );
+
+  $$PartnersTableProcessedTableManager get partnerId {
+    final $_column = $_itemColumn<int>('partner_id')!;
+
+    final manager = $$PartnersTableTableManager(
+      $_db,
+      $_db.partners,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_partnerIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
 class $$PartnerPaymentsTableFilterComposer
     extends Composer<_$AppDatabase, $PartnerPaymentsTable> {
   $$PartnerPaymentsTableFilterComposer({
@@ -4087,11 +4938,6 @@ class $$PartnerPaymentsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<int> get partnerId => $composableBuilder(
-    column: $table.partnerId,
-    builder: (column) => ColumnFilters(column),
-  );
-
   ColumnFilters<DateTime> get periodDue => $composableBuilder(
     column: $table.periodDue,
     builder: (column) => ColumnFilters(column),
@@ -4101,6 +4947,29 @@ class $$PartnerPaymentsTableFilterComposer
     column: $table.paidAt,
     builder: (column) => ColumnFilters(column),
   );
+
+  $$PartnersTableFilterComposer get partnerId {
+    final $$PartnersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.partnerId,
+      referencedTable: $db.partners,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PartnersTableFilterComposer(
+            $db: $db,
+            $table: $db.partners,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$PartnerPaymentsTableOrderingComposer
@@ -4117,11 +4986,6 @@ class $$PartnerPaymentsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<int> get partnerId => $composableBuilder(
-    column: $table.partnerId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<DateTime> get periodDue => $composableBuilder(
     column: $table.periodDue,
     builder: (column) => ColumnOrderings(column),
@@ -4131,6 +4995,29 @@ class $$PartnerPaymentsTableOrderingComposer
     column: $table.paidAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  $$PartnersTableOrderingComposer get partnerId {
+    final $$PartnersTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.partnerId,
+      referencedTable: $db.partners,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PartnersTableOrderingComposer(
+            $db: $db,
+            $table: $db.partners,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$PartnerPaymentsTableAnnotationComposer
@@ -4145,14 +5032,34 @@ class $$PartnerPaymentsTableAnnotationComposer
   GeneratedColumn<int> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
 
-  GeneratedColumn<int> get partnerId =>
-      $composableBuilder(column: $table.partnerId, builder: (column) => column);
-
   GeneratedColumn<DateTime> get periodDue =>
       $composableBuilder(column: $table.periodDue, builder: (column) => column);
 
   GeneratedColumn<DateTime> get paidAt =>
       $composableBuilder(column: $table.paidAt, builder: (column) => column);
+
+  $$PartnersTableAnnotationComposer get partnerId {
+    final $$PartnersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.partnerId,
+      referencedTable: $db.partners,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PartnersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.partners,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$PartnerPaymentsTableTableManager
@@ -4166,16 +5073,9 @@ class $$PartnerPaymentsTableTableManager
           $$PartnerPaymentsTableAnnotationComposer,
           $$PartnerPaymentsTableCreateCompanionBuilder,
           $$PartnerPaymentsTableUpdateCompanionBuilder,
-          (
-            PartnerPaymentRow,
-            BaseReferences<
-              _$AppDatabase,
-              $PartnerPaymentsTable,
-              PartnerPaymentRow
-            >,
-          ),
+          (PartnerPaymentRow, $$PartnerPaymentsTableReferences),
           PartnerPaymentRow,
-          PrefetchHooks Function()
+          PrefetchHooks Function({bool partnerId})
         > {
   $$PartnerPaymentsTableTableManager(
     _$AppDatabase db,
@@ -4215,9 +5115,56 @@ class $$PartnerPaymentsTableTableManager
                 paidAt: paidAt,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$PartnerPaymentsTableReferences(db, table, e),
+                ),
+              )
               .toList(),
-          prefetchHooksCallback: null,
+          prefetchHooksCallback: ({partnerId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (partnerId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.partnerId,
+                                referencedTable:
+                                    $$PartnerPaymentsTableReferences
+                                        ._partnerIdTable(db),
+                                referencedColumn:
+                                    $$PartnerPaymentsTableReferences
+                                        ._partnerIdTable(db)
+                                        .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
         ),
       );
 }
@@ -4232,12 +5179,9 @@ typedef $$PartnerPaymentsTableProcessedTableManager =
       $$PartnerPaymentsTableAnnotationComposer,
       $$PartnerPaymentsTableCreateCompanionBuilder,
       $$PartnerPaymentsTableUpdateCompanionBuilder,
-      (
-        PartnerPaymentRow,
-        BaseReferences<_$AppDatabase, $PartnerPaymentsTable, PartnerPaymentRow>,
-      ),
+      (PartnerPaymentRow, $$PartnerPaymentsTableReferences),
       PartnerPaymentRow,
-      PrefetchHooks Function()
+      PrefetchHooks Function({bool partnerId})
     >;
 typedef $$FxRatesTableCreateCompanionBuilder =
     FxRatesCompanion Function({

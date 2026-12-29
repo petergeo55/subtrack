@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,40 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n_ext.dart';
 import '../../providers.dart';
 import '../../services/pin_service.dart';
+
+mixin _PinWait<T extends ConsumerStatefulWidget> on ConsumerState<T> {
+  Timer? _timer;
+  int _seconds = 0;
+  bool _error = false;
+
+  String? get _waitMessage {
+    if (_seconds == 0) return null;
+    final seconds = (_seconds % 60).toString().padLeft(2, '0');
+    return context.l10n.pinTooManyAttempts('${_seconds ~/ 60}:$seconds');
+  }
+
+  void _checkWait() {
+    final left = ref.read(pinServiceProvider).lockoutRemaining();
+    _seconds = (left.inMilliseconds / 1000).ceil();
+    if (_seconds == 0) {
+      _timer?.cancel();
+      _timer = null;
+    } else {
+      _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        setState(() {
+          _checkWait();
+          if (_seconds == 0) _error = false;
+        });
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+}
 
 /// ------------------------------------------------------------------- gate --
 ///
@@ -19,35 +54,24 @@ class PinScreen extends ConsumerStatefulWidget {
 
   final VoidCallback onUnlocked;
 
-  /// Runs the device biometric prompt and resolves true on success. Null when
-  /// biometric unlock is off or unavailable — the fingerprint key is hidden.
-  final Future<bool> Function()? onBiometric;
+  /// Null when biometric unlock is off or unavailable.
+  final VoidCallback? onBiometric;
 
   @override
   ConsumerState<PinScreen> createState() => _PinScreenState();
 }
 
-class _PinScreenState extends ConsumerState<PinScreen> {
+class _PinScreenState extends ConsumerState<PinScreen> with _PinWait {
   String _entered = '';
-  bool _error = false;
 
   @override
   void initState() {
     super.initState();
-    // Auto-offer biometrics on arrival so the common case is one tap / glance.
-    if (widget.onBiometric != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _tryBiometric());
-    }
-  }
-
-  Future<void> _tryBiometric() async {
-    final run = widget.onBiometric;
-    if (run == null) return;
-    if (await run() && mounted) widget.onUnlocked();
+    _checkWait();
   }
 
   void _onDigit(int d) {
-    if (_entered.length >= PinService.pinLength) return;
+    if (_seconds > 0 || _entered.length >= PinService.pinLength) return;
     setState(() {
       _error = false;
       _entered += '$d';
@@ -66,8 +90,12 @@ class _PinScreenState extends ConsumerState<PinScreen> {
       HapticFeedback.lightImpact();
       widget.onUnlocked();
     } else {
-      setState(() => _error = true);
-      _entered = '';
+      setState(() {
+        _error = true;
+        _entered = '';
+        _checkWait();
+      });
+      HapticFeedback.heavyImpact();
     }
   }
 
@@ -75,12 +103,14 @@ class _PinScreenState extends ConsumerState<PinScreen> {
   Widget build(BuildContext context) {
     return _PinPad(
       title: context.l10n.appTitle,
-      subtitle: _error ? context.l10n.pinWrong : context.l10n.pinEnterSubtitle,
+      subtitle:
+          _waitMessage ??
+          (_error ? context.l10n.pinWrong : context.l10n.pinEnterSubtitle),
       entered: _entered.length,
       error: _error,
       onDigit: _onDigit,
       onBackspace: _onBackspace,
-      onBiometric: widget.onBiometric == null ? null : _tryBiometric,
+      onBiometric: widget.onBiometric,
     );
   }
 }
@@ -119,16 +149,21 @@ class PinFlowScreen extends ConsumerStatefulWidget {
   ConsumerState<PinFlowScreen> createState() => _PinFlowScreenState();
 }
 
-class _PinFlowScreenState extends ConsumerState<PinFlowScreen> {
+class _PinFlowScreenState extends ConsumerState<PinFlowScreen> with _PinWait {
   String _entered = '';
   String? _firstPass; // set during the confirm step of a create flow
-  bool _error = false;
   bool _mismatch = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.mode == PinFlowMode.verify) _checkWait();
+  }
 
   bool get _confirming => _firstPass != null;
 
   void _onDigit(int d) {
-    if (_entered.length >= PinService.pinLength) return;
+    if (_seconds > 0 || _entered.length >= PinService.pinLength) return;
     setState(() {
       _error = false;
       _mismatch = false;
@@ -172,7 +207,9 @@ class _PinFlowScreenState extends ConsumerState<PinFlowScreen> {
           setState(() {
             _error = true;
             _entered = '';
+            _checkWait();
           });
+          HapticFeedback.heavyImpact();
         }
     }
   }
@@ -190,7 +227,8 @@ class _PinFlowScreenState extends ConsumerState<PinFlowScreen> {
             : (_confirming ? l10n.pinConfirmSubtitle : l10n.pinCreateSubtitle);
       case PinFlowMode.verify:
         title = l10n.pinEnterTitle;
-        subtitle = _error ? l10n.pinWrong : l10n.pinEnterSubtitle;
+        subtitle =
+            _waitMessage ?? (_error ? l10n.pinWrong : l10n.pinEnterSubtitle);
     }
 
     return Scaffold(
@@ -202,7 +240,6 @@ class _PinFlowScreenState extends ConsumerState<PinFlowScreen> {
         error: _error || _mismatch,
         onDigit: _onDigit,
         onBackspace: _onBackspace,
-        onBiometric: null,
       ),
     );
   }
@@ -221,7 +258,7 @@ class _PinPad extends StatefulWidget {
     required this.error,
     required this.onDigit,
     required this.onBackspace,
-    required this.onBiometric,
+    this.onBiometric,
   });
 
   final String title;
@@ -257,73 +294,92 @@ class _PinPadState extends State<_PinPad> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      backgroundColor: scheme.surface,
-      body: SafeArea(
-        child: Column(
-          children: [
-            const Spacer(flex: 3),
-            Container(
-              width: 88,
-              height: 88,
-              decoration: BoxDecoration(
-                color: scheme.primaryContainer,
-                borderRadius: BorderRadius.circular(26),
-              ),
-              child: const Icon(
-                Icons.lock_outline,
-                size: 40,
-                color: Colors.white,
-              ),
+    return Material(
+      color: scheme.surface,
+      child: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: IntrinsicHeight(child: _content(context)),
             ),
-            const SizedBox(height: 22),
-            Text(
-              widget.title,
-              style: Theme.of(
-                context,
-              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              widget.subtitle,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: widget.error ? scheme.error : scheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 32),
-            AnimatedBuilder(
-              animation: _shake,
-              builder: (context, child) {
-                final v = _shake.value;
-                final dx = v == 0
-                    ? 0.0
-                    : math.sin(v * math.pi * 5) * (1 - v) * 12;
-                return Transform.translate(offset: Offset(dx, 0), child: child);
-              },
-              child: _Dots(
-                length: PinService.pinLength,
-                filled: widget.entered,
-                error: widget.error,
-              ),
-            ),
-            const Spacer(flex: 3),
-            // Digits keep the universal 1-2-3 order even in RTL locales —
-            // matching the system dialer and lock screen (Arabic phones do
-            // not mirror numeric keypads).
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: _Keypad(
-                onDigit: widget.onDigit,
-                onBackspace: widget.onBackspace,
-                onBiometric: widget.onBiometric,
-                canBackspace: widget.entered > 0,
-              ),
-            ),
-            const Spacer(flex: 2),
-          ],
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _content(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        const Spacer(flex: 3),
+        Container(
+          width: 88,
+          height: 88,
+          decoration: BoxDecoration(
+            color: scheme.primaryContainer,
+            borderRadius: BorderRadius.circular(26),
+          ),
+          child: const Icon(Icons.lock_outline, size: 40, color: Colors.white),
+        ),
+        const SizedBox(height: 22),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Text(
+            widget.title,
+            textAlign: TextAlign.center,
+            style: Theme.of(
+              context,
+            ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Text(
+            widget.subtitle,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: widget.error ? scheme.error : scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        const SizedBox(height: 32),
+        AnimatedBuilder(
+          animation: _shake,
+          builder: (context, child) {
+            final v = _shake.value;
+            final dx = v == 0 ? 0.0 : math.sin(v * math.pi * 5) * (1 - v) * 12;
+            return Transform.translate(offset: Offset(dx, 0), child: child);
+          },
+          child: Semantics(
+            label: context.l10n.pinDigitsEntered(
+              widget.entered,
+              PinService.pinLength,
+            ),
+            child: _Dots(
+              length: PinService.pinLength,
+              filled: widget.entered,
+              error: widget.error,
+            ),
+          ),
+        ),
+        const Spacer(flex: 3),
+        // Digits keep the universal 1-2-3 order even in RTL locales —
+        // matching the system dialer and lock screen (Arabic phones do
+        // not mirror numeric keypads).
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: _Keypad(
+            onDigit: widget.onDigit,
+            onBackspace: widget.onBackspace,
+            onBiometric: widget.onBiometric,
+            canBackspace: widget.entered > 0,
+          ),
+        ),
+        const Spacer(flex: 2),
+      ],
     );
   }
 }
@@ -406,14 +462,22 @@ class _Keypad extends StatelessWidget {
                 : _KeySlot(
                     child: _KeyButton(
                       onTap: onBiometric!,
-                      child: const Icon(Icons.fingerprint, size: 30),
+                      child: Semantics(
+                        label: context.l10n.pinUseBiometric,
+                        button: true,
+                        child: const Icon(Icons.fingerprint, size: 30),
+                      ),
                     ),
                   ),
             _DigitKey(0, onDigit),
             _KeySlot(
               child: _KeyButton(
                 onTap: canBackspace ? onBackspace : null,
-                child: const Icon(Icons.backspace_outlined, size: 26),
+                child: Semantics(
+                  label: context.l10n.pinDeleteDigit,
+                  button: true,
+                  child: const Icon(Icons.backspace_outlined, size: 26),
+                ),
               ),
             ),
           ]),

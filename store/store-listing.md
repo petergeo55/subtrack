@@ -26,8 +26,7 @@ with reminders before you get charged.
 
 100% PRIVATE, 100% OFFLINE
 • No account, no sign-up, no cloud.
-• The app doesn't even have internet permission — your financial data cannot
-  leave your device.
+• No internet permission. You choose whether to share an export.
 • No ads, no analytics, no tracking. Ever.
 
 EVERYTHING IN ONE DASHBOARD
@@ -37,19 +36,17 @@ EVERYTHING IN ONE DASHBOARD
 
 SMART RENEWAL REMINDERS
 • Get notified 1, 3, or 7 days before a renewal — and on the day itself.
-• Premium: pick any lead time up to 30 days and the exact hour they fire.
-• Reminders survive phone restarts.
+• Premium lets you choose up to 30 days ahead and a preferred hour.
+• Android may delay alerts. Reopen periodically to refresh the next 200 reminders.
 • Fully configurable per subscription.
 
-NEVER PAY FOR A FORGOTTEN FREE TRIAL AGAIN
+TRACK FREE TRIALS
 • Mark any subscription as a free trial.
 • It costs nothing in your totals until the trial ends.
-• A loud warning fires before the first real charge: cancel or keep it —
-  your choice, made in time.
+• Set a reminder before the first charge.
 
 SEE WHAT CANCELLING EARNED YOU
-• Pause or cancel a subscription and Subtrack counts every pound you've
-  saved since — proof the app pays for itself.
+• See estimated savings since you paused or archived a subscription.
 • Price went up? Get the yearly impact instantly ("+$2/mo = $24/yr").
 
 YOUR MONEY, AT A GLANCE
@@ -70,9 +67,9 @@ INSIGHTS THAT SAVE MONEY
 • Spot overlapping services you can consolidate.
 
 YOUR DATA, YOUR FILES
-• Export a full JSON backup to any folder you choose.
-• Restore on a new phone in seconds.
-• CSV export for spreadsheets (Premium).
+• Share a JSON backup using Android. Photos and exchange rates stay local.
+• Importing replaces your current records.
+• Share CSV and PDF reports with Premium.
 
 LIGHT & DARK THEMES
 A polished Material You design with full Arabic and English support,
@@ -112,7 +109,7 @@ Subtrack إدارة الاشتراكات
 
 خصوصية كاملة، بدون إنترنت نهائياً
 • بدون حساب، بدون تسجيل، بدون سحابة.
-• التطبيق لا يطلب حتى إذن الإنترنت — بياناتك المالية لا يمكنها مغادرة جهازك.
+• لا يطلب التطبيق إذن الإنترنت. أنت تختار ما إذا كنت تريد مشاركة ملفاتك.
 • بدون إعلانات، بدون تحليلات، بدون تتبع. أبداً.
 
 كل شيء في لوحة واحدة
@@ -122,18 +119,17 @@ Subtrack إدارة الاشتراكات
 
 تذكيرات ذكية قبل التجديد
 • إشعار قبل التجديد بيوم أو 3 أيام أو 7 أيام — وفي يوم التجديد نفسه.
-• بريميوم: اختر أي مهلة حتى 30 يوماً، والساعة التي يصلك فيها الإشعار.
-• التذكيرات تستمر حتى بعد إعادة تشغيل الهاتف.
+• مع بريميوم اختر مهلة حتى 30 يوماً والساعة المفضلة للتذكير.
+• قد يؤخر أندرويد الإشعارات. افتح التطبيق دورياً لتحديث أقرب 200 تذكير.
 • قابلة للتخصيص بالكامل لكل اشتراك.
 
-لن تدفع ثمن تجربة مجانية منسية بعد اليوم
+تابع الفترات التجريبية
 • حدد أي اشتراك كفترة تجريبية مجانية.
 • لا يُحتسب في مصاريفك حتى تنتهي التجربة.
-• تحذير قوي قبل أول خصم حقيقي: ألغِ أو استمر — قرارك، في الوقت المناسب.
+• اضبط تذكيراً قبل أول خصم.
 
 اعرف كم وفّرت بإلغائك
-• أوقف أو ألغِ اشتراكاً وسيحسب Subtrack كل جنيه وفّرته منذ ذلك الحين —
-  إثبات أن التطبيق يدفع ثمن نفسه.
+• اعرف التوفير التقديري منذ إيقاف الاشتراك أو أرشفته.
 • ارتفع السعر؟ اعرف الأثر السنوي فوراً ("+30 ج شهرياً = 360 ج سنوياً").
 
 أموالك في لمحة
@@ -153,9 +149,9 @@ Subtrack إدارة الاشتراكات
 • اكتشف الخدمات المتداخلة التي يمكنك الاستغناء عن إحداها.
 
 بياناتك ملفاتك
-• صدّر نسخة احتياطية كاملة بصيغة JSON إلى أي مجلد تختاره.
-• استعد بياناتك على هاتف جديد خلال ثوانٍ.
-• تصدير CSV لجداول البيانات (Premium).
+• شارك نسخة JSON عبر أندرويد. تظل الصور وأسعار الصرف على الجهاز.
+• يحل الاستيراد محل سجلاتك الحالية.
+• شارك تقارير CSV وPDF مع بريميوم.
 
 مظهر فاتح وداكن
 تصميم عصري متقن بدعم كامل للعربية والإنجليزية، بما في ذلك التخطيط

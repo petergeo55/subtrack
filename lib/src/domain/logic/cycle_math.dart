@@ -26,8 +26,4 @@ class CycleMath {
       BillingCycleType.custom => priceMinor * cycle.periodsPerYear,
     };
   }
-
-  /// Rounds a minor-unit double to whole minor units (half-up, away from zero).
-  static int roundMinor(double minor) =>
-      minor.abs().round() * (minor < 0 ? -1 : 1);
 }

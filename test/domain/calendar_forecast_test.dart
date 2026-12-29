@@ -30,6 +30,20 @@ Subscription sub({
 void main() {
   final fx = FxConverter(displayCurrency: 'USD', rates: const {});
 
+  test('calendar skips decades of daily charges outside the month', () {
+    final subs = List.generate(8, (i) => sub(
+      id: i, name: 'Service', cycle: const BillingCycle.custom(1),
+      first: DateTime(1970),
+    ));
+    final watch = Stopwatch()..start();
+    final month = SpendingInsights.renewalsInMonth(subs, year: 2026, month: 7);
+    watch.stop();
+    expect(month, hasLength(31));
+    expect(month.values, everyElement(hasLength(8)));
+    // Generous guard against enumerating 165,000 past dates.
+    expect(watch.elapsedMilliseconds, lessThan(500));
+  });
+
   group('renewalsInMonth', () {
     test('monthly sub lands on its anchored day', () {
       final subs = [

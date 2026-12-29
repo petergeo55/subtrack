@@ -15,34 +15,57 @@ class RenewalCalculator {
     DateTime firstBillingDate,
     BillingCycle cycle, {
     required DateTime after,
+  }) => _renewal(firstBillingDate, cycle, after, next: true);
+
+  /// Latest renewal on or before [today], or the first if none is due yet.
+  static DateTime currentRenewal(
+    DateTime firstBillingDate,
+    BillingCycle cycle, {
+    required DateTime today,
+  }) => _renewal(firstBillingDate, cycle, today, next: false);
+
+  static DateTime _renewal(
+    DateTime firstBillingDate,
+    BillingCycle cycle,
+    DateTime date, {
+    required bool next,
   }) {
     final first = _dateOnly(firstBillingDate);
-    final ref = _dateOnly(after);
+    final ref = _dateOnly(date);
     if (first.isAfter(ref)) return first;
 
-    switch (cycle.type) {
-      case BillingCycleType.weekly:
-        return _nextByDays(first, 7, ref);
-      case BillingCycleType.custom:
-        return _nextByDays(first, cycle.customDays!, ref);
-      case BillingCycleType.monthly:
-        return _nextByMonths(first, 1, ref);
-      case BillingCycleType.quarterly:
-        return _nextByMonths(first, 3, ref);
-      case BillingCycleType.yearly:
-        return _nextByMonths(first, 12, ref);
+    if (cycle.type == BillingCycleType.weekly ||
+        cycle.type == BillingCycleType.custom) {
+      final step = cycle.type == BillingCycleType.weekly
+          ? 7
+          : cycle.customDays!;
+      final periods = daysUntil(ref, first) ~/ step + (next ? 1 : 0);
+      return DateTime(first.year, first.month, first.day + periods * step);
     }
+
+    final step = switch (cycle.type) {
+      BillingCycleType.monthly => 1,
+      BillingCycleType.quarterly => 3,
+      _ => 12,
+    };
+    final elapsed = (ref.year - first.year) * 12 + ref.month - first.month;
+    final months = (elapsed ~/ step) * step;
+    final candidate = _addMonthsAnchored(first, months);
+    if (candidate.isAfter(ref) == next) return candidate;
+    return _addMonthsAnchored(first, next ? months + step : months - step);
   }
 
-  /// All renewal dates in [firstBillingDate, until] inclusive — used for
-  /// history backfill and the 12-month spend chart.
+  /// All renewal dates in [firstBillingDate, until] inclusive. With [from],
+  /// earlier dates are skipped without generating them.
   static List<DateTime> renewalsThrough(
     DateTime firstBillingDate,
     BillingCycle cycle, {
     required DateTime until,
+    DateTime? from,
   }) {
     final first = _dateOnly(firstBillingDate);
     final end = _dateOnly(until);
+    final start = from == null || first.isAfter(from) ? first : _dateOnly(from);
     final out = <DateTime>[];
     if (first.isAfter(end)) return out;
 
@@ -51,10 +74,12 @@ class RenewalCalculator {
         final step = cycle.type == BillingCycleType.weekly
             ? 7
             : cycle.customDays!;
-        var d = first;
-        while (!d.isAfter(end)) {
+        var i = (daysUntil(start, first) + step - 1) ~/ step;
+        while (true) {
+          final d = DateTime(first.year, first.month, first.day + step * i);
+          if (d.isAfter(end)) break;
           out.add(d);
-          d = d.add(Duration(days: step));
+          i++;
         }
       case BillingCycleType.monthly ||
           BillingCycleType.quarterly ||
@@ -64,38 +89,29 @@ class RenewalCalculator {
           BillingCycleType.quarterly => 3,
           _ => 12,
         };
-        var i = 0;
+        final elapsed =
+            (start.year - first.year) * 12 + start.month - first.month;
+        var i = elapsed ~/ step;
         while (true) {
           final d = _addMonthsAnchored(first, step * i);
           if (d.isAfter(end)) break;
-          out.add(d);
+          if (!d.isBefore(start)) out.add(d);
           i++;
         }
     }
     return out;
   }
 
-  static int daysUntil(DateTime renewal, DateTime now) =>
-      _dateOnly(renewal).difference(_dateOnly(now)).inDays;
+  /// Count calendar days even when the local clock skips or repeats an hour.
+  static int daysUntil(DateTime renewal, DateTime now) {
+    final start = DateTime.utc(now.year, now.month, now.day);
+    final end = DateTime.utc(renewal.year, renewal.month, renewal.day);
+    return end.difference(start).inDays;
+  }
 
   // -- internals ------------------------------------------------------------
 
   static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
-
-  static DateTime _nextByDays(DateTime first, int stepDays, DateTime ref) {
-    final elapsed = ref.difference(first).inDays;
-    final periods = (elapsed ~/ stepDays) + 1;
-    return first.add(Duration(days: periods * stepDays));
-  }
-
-  static DateTime _nextByMonths(DateTime first, int stepMonths, DateTime ref) {
-    var i = 1;
-    while (true) {
-      final d = _addMonthsAnchored(first, stepMonths * i);
-      if (d.isAfter(ref)) return d;
-      i++;
-    }
-  }
 
   /// Adds months anchoring to the original day-of-month, clamping to the
   /// target month's length: Jan 31 +1m → Feb 28 (29 in leap years),
@@ -108,10 +124,6 @@ class RenewalCalculator {
     return DateTime(year, month, day);
   }
 
-  static int _daysInMonth(int year, int month) {
-    final firstOfNext = (month == 12)
-        ? DateTime(year + 1, 1, 1)
-        : DateTime(year, month + 1, 1);
-    return firstOfNext.subtract(const Duration(days: 1)).day;
-  }
+  static int _daysInMonth(int year, int month) =>
+      DateTime(year, month + 1, 0).day;
 }

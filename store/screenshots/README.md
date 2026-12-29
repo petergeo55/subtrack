@@ -1,7 +1,7 @@
 # Play Store screenshots — ready to upload
 
-8 phone screenshots captured from the release build with demo data
-(1080×2400, Pixel-class). Play accepts raw screenshots; upload as-is or add
+13 phone screenshots captured from the release build with demo data
+(780×1688, 390 dp wide). Play accepts raw screenshots; upload as-is or add
 caption banners later. Suggested captions (EN / AR) below.
 
 | File | Screen | Caption (EN) | Caption (AR) |
@@ -14,9 +14,14 @@ caption banners later. Suggested captions (EN / AR) below.
 | `phone/06-settings-en.png` | Settings | Fingerprint lock. Your data stays on device | قفل بالبصمة. بياناتك تبقى على جهازك |
 | `phone/07-dashboard-dark-en.png` | Dashboard (dark) | Beautiful in light and dark | جميل في الفاتح والداكن |
 | `phone/08-insights-dark-en.png` | Insights (dark) | See what cancelling has saved you | اعرف كم وفّر لك الإلغاء |
+| `phone/09-calendar-en.png` | Renewal calendar | Know what is due, and when | اعرف المستحق ومتى |
+| `phone/10-calendar-dark-en.png` | Renewal calendar (dark) | | |
+| `phone/11-dashboard-ar.png` | Dashboard (Arabic) | | |
+| `phone/12-dashboard-dark-ar.png` | Dashboard (Arabic, dark) | | |
+| `phone/13-details-dark-en.png` | Details (dark) | | |
 
 ## Notes
-- **Minimum for Play:** 2 screenshots. These 8 exceed it comfortably.
+- **Minimum for Play:** 2 screenshots. These exceed it comfortably.
 - **7" tablet:** Play no longer strictly requires tablet shots for a
   phone-only app, but if you want them, run the app on a tablet AVD and
   re-capture — the layout is responsive.

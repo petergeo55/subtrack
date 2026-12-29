@@ -10,7 +10,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/digits.dart';
 import '../../core/utils/money.dart';
 import '../../domain/logic/cycle_math.dart';
-import '../../domain/logic/reminder_planner.dart';
+import '../../data/backup/backup_codec.dart';
 import '../../data/catalog/service_catalog.dart';
 import '../../domain/models/billing_cycle.dart';
 import '../../domain/models/subscription.dart';
@@ -19,6 +19,7 @@ import '../../services/image_store.dart';
 import '../../services/premium_service.dart';
 import '../widgets/common.dart';
 import '../widgets/premium_sheet.dart';
+import '../widgets/reminder_chips.dart';
 
 /// Add / Edit subscription form (Stitch `add_subscription` screen).
 class AddEditScreen extends ConsumerStatefulWidget {
@@ -58,13 +59,6 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
   late List<int> _remindDays;
   late bool _remindSameDay;
 
-  /// Free-tier offsets. Anything else is a Premium custom value and renders
-  /// as a deletable chip instead — see [_customReminderDays].
-  static const _reminderPresets = [1, 3, 7];
-
-  List<int> get _customReminderDays =>
-      _remindDays.where((d) => !_reminderPresets.contains(d)).toList()..sort();
-
   static const _palette = [
     0xFFEF4444,
     0xFFD9A514,
@@ -73,6 +67,27 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
     0xFF8B5CF6,
     0xFFDB2777,
   ];
+
+  bool _saving = false;
+  late final Record _initial;
+  Record get _values => (
+    _name.text,
+    _amount.text,
+    _customDays.text,
+    _payment.text,
+    _notes.text,
+    _currency,
+    _category,
+    _cycleType,
+    _firstDate,
+    _colorValue,
+    _iconKey,
+    _emoji,
+    _imagePath,
+    _isTrial,
+    (_remindDays.toList()..sort()).join(','),
+    _remindSameDay,
+  );
 
   bool get isEdit => widget.existing != null;
 
@@ -102,6 +117,7 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
     _isTrial = e?.isTrial ?? false;
     _remindDays = List.of(e?.remindDaysBefore ?? settings.defaultReminderDays);
     _remindSameDay = e?.remindSameDay ?? settings.defaultRemindSameDay;
+    _initial = _values;
   }
 
   @override
@@ -126,6 +142,34 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
       ),
       body: Form(
         key: _formKey,
+        onChanged: () => setState(() {}),
+        canPop: !_saving && _values == _initial,
+        onPopInvokedWithResult: (didPop, _) async {
+          if (didPop || _saving) return;
+          // A dialog changes the lock observer's route registration. Let
+          // ModalRoute finish iterating its pop entries first.
+          await Future<void>.microtask(() {});
+          if (!context.mounted || ModalRoute.isCurrentOf(context) != true) {
+            return;
+          }
+          final discard = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text(l10n.discardChanges),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(l10n.cancel),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(l10n.confirm),
+                ),
+              ],
+            ),
+          );
+          if (discard == true && context.mounted) Navigator.pop(context);
+        },
         // Non-lazy scroll view: a lazy ListView would dispose off-screen
         // fields, silently dropping their state and validation.
         child: SingleChildScrollView(
@@ -148,7 +192,7 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
                   const SizedBox(height: 20),
                   Text(
                     l10n.category,
-                    style: Theme.of(context).textTheme.titleSmall,
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 12),
                   _categoryChips(l10n),
@@ -186,7 +230,10 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text(l10n.trialSwitch),
+                    title: Text(
+                      l10n.trialSwitch,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
                     subtitle: Text(
                       l10n.trialSwitchSubtitle,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -211,7 +258,7 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 12),
-                  _colorRow(),
+                  SizedBox(width: double.infinity, child: _colorRow()),
                   const SizedBox(height: 20),
                   Text(
                     l10n.iconSection,
@@ -222,6 +269,7 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: _payment,
+                    validator: _validateBackupText,
                     decoration: InputDecoration(
                       labelText: l10n.paymentMethod,
                       hintText: l10n.paymentMethodHint,
@@ -231,6 +279,7 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: _notes,
+                    validator: _validateBackupText,
                     maxLines: 3,
                     decoration: InputDecoration(
                       labelText: l10n.notes,
@@ -248,73 +297,25 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final d in _reminderPresets)
-                        FilterChip(
-                          label: Text(l10n.reminderDaysBefore(d)),
-                          selected: _remindDays.contains(d),
-                          labelStyle: TextStyle(
-                            color: _remindDays.contains(d)
-                                ? Colors.white
-                                : Theme.of(context).colorScheme.onSurface,
-                          ),
-                          onSelected: (sel) {
-                            Haptics.tap();
-                            setState(() {
-                              sel ? _remindDays.add(d) : _remindDays.remove(d);
-                            });
-                          },
-                        ),
-                      // Offsets outside the presets (Premium custom values, or
-                      // ones restored from a backup) would otherwise be
-                      // invisible here — the reminder would still fire with no
-                      // chip explaining it and no way to remove it.
-                      for (final d in _customReminderDays)
-                        InputChip(
-                          label: Text(l10n.reminderDaysBefore(d)),
-                          selected: true,
-                          labelStyle: const TextStyle(color: Colors.white),
-                          deleteIconColor: Colors.white,
-                          onDeleted: () {
-                            Haptics.tap();
-                            setState(() => _remindDays.remove(d));
-                          },
-                        ),
-                      FilterChip(
-                        label: Text(l10n.sameDayReminder),
-                        selected: _remindSameDay,
-                        labelStyle: TextStyle(
-                          color: _remindSameDay
-                              ? Colors.white
-                              : Theme.of(context).colorScheme.onSurface,
-                        ),
-                        onSelected: (sel) {
-                          Haptics.tap();
-                          setState(() => _remindSameDay = sel);
-                        },
-                      ),
-                      ActionChip(
-                        avatar: Icon(
-                          ref
-                                  .watch(premiumServiceProvider)
-                                  .canUseCustomReminders
-                              ? Icons.add
-                              : Icons.lock_outline,
-                          size: 18,
-                        ),
-                        label: Text(l10n.customReminderCta),
-                        onPressed: _addCustomReminderDay,
-                      ),
-                    ],
+                  ReminderChips(
+                    days: _remindDays.toSet(),
+                    sameDay: _remindSameDay,
+                    premium: ref
+                        .watch(premiumServiceProvider)
+                        .canUseCustomReminders,
+                    onChanged: (days, sameDay) {
+                      Haptics.tap();
+                      setState(() {
+                        _remindDays = days.toList();
+                        _remindSameDay = sameDay;
+                      });
+                    },
                   ),
                 ],
               ),
               const SizedBox(height: 24),
               FilledButton.icon(
-                onPressed: _save,
+                onPressed: _saving ? null : _save,
                 icon: const Icon(Icons.save_outlined),
                 label: Text(l10n.saveSubscription),
               ),
@@ -378,21 +379,32 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
             labelText: l10n.serviceName,
             hintText: l10n.serviceNameHint,
           ),
-          validator: (v) =>
-              (v == null || v.trim().isEmpty) ? l10n.nameRequired : null,
+          validator: (v) {
+            final name = v?.trim() ?? '';
+            if (name.isEmpty) return l10n.nameRequired;
+            // Flutter counts graphemes, Drift validates UTF-16 length.
+            return name.length > 120 ? l10n.textTooLong(120) : null;
+          },
         );
       },
     );
   }
 
+  String? _validateBackupText(String? value) =>
+      (value?.trim().length ?? 0) > BackupCodec.maxTextLength
+      ? context.l10n.textTooLong(BackupCodec.maxTextLength)
+      : null;
+
   Widget _currencyField(AppLocalizations l10n) {
     return DropdownButtonFormField<String>(
       initialValue: _currency,
+      isExpanded: true,
       isDense: true,
       decoration: InputDecoration(labelText: l10n.currency),
       items: [
         ...{
           ...kPopularCurrencies,
+          _currency,
           ...kIsoCurrencies,
         }.map((c) => DropdownMenuItem(value: c, child: Text(c))),
       ],
@@ -463,10 +475,7 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
       children: [
         for (final (type, label) in options)
           ChoiceChip(
-            label: SizedBox(
-              width: 96,
-              child: Text(label, textAlign: TextAlign.center),
-            ),
+            label: Text(label),
             labelStyle: TextStyle(
               color: _cycleType == type
                   ? Colors.white
@@ -496,8 +505,8 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
           final picked = await showDatePicker(
             context: context,
             initialDate: _firstDate ?? now,
-            firstDate: DateTime(now.year - 10),
-            lastDate: DateTime(now.year + 5),
+            firstDate: DateTime(1970),
+            lastDate: DateTime(2100, 12, 31),
           );
           if (picked != null) {
             setState(() => _firstDate = picked);
@@ -710,32 +719,48 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
   }
 
   Widget _colorRow() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final l10n = context.l10n;
+    final labels = [
+      l10n.colorRed,
+      l10n.colorGold,
+      l10n.colorGreen,
+      l10n.colorBlue,
+      l10n.colorPurple,
+      l10n.colorPink,
+    ];
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      runSpacing: 4,
       children: [
-        for (final color in _palette)
-          InkWell(
-            customBorder: const CircleBorder(),
-            onTap: () {
-              Haptics.tap();
-              setState(() => _colorValue = color);
-            },
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: Color(color),
-                shape: BoxShape.circle,
-                border: _colorValue == color
-                    ? Border.all(
-                        width: 3,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      )
+        for (final (i, color) in _palette.indexed)
+          Semantics(
+            button: true,
+            selected: _colorValue == color,
+            label: labels[i],
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () {
+                Haptics.tap();
+                setState(() => _colorValue = color);
+              },
+              child: Container(
+                width: 40,
+                height: 40,
+                margin: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Color(color),
+                  shape: BoxShape.circle,
+                  border: _colorValue == color
+                      ? Border.all(
+                          width: 3,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        )
+                      : null,
+                ),
+                child: _colorValue == color
+                    ? const Icon(Icons.check, color: Colors.white, size: 20)
                     : null,
               ),
-              child: _colorValue == color
-                  ? const Icon(Icons.check, color: Colors.white, size: 20)
-                  : null,
             ),
           ),
       ],
@@ -744,77 +769,41 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
 
   // --------------------------------------------------------------- save --
 
-  /// Number-pad dialog for a Premium custom "days before" offset, mirroring
-  /// the one in Settings so both places accept the same range.
-  Future<void> _addCustomReminderDay() async {
+  Future<void> _save() async {
     final l10n = context.l10n;
-    if (!ref.read(premiumServiceProvider).canUseCustomReminders) {
-      await showPremiumSheet(context);
+    if (_saving) return;
+    final invalid = _formKey.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      // The first bad field may be a screen above the button.
+      await Scrollable.ensureVisible(
+        invalid.first.context,
+        alignment: 0.2,
+        duration: const Duration(milliseconds: 300),
+      );
       return;
     }
-
-    final controller = TextEditingController();
-    String? error;
-    final picked = await showDialog<int>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text(l10n.customReminderTitle),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            inputFormatters: [EasternDigitFormatter()],
-            decoration: InputDecoration(
-              labelText: l10n.customReminderLabel(
-                ReminderPlanner.maxOffsetDays,
-              ),
-              errorText: error,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              onPressed: () {
-                final n = int.tryParse(normalizeDigits(controller.text));
-                if (n == null || n < 1 || n > ReminderPlanner.maxOffsetDays) {
-                  setDialogState(
-                    () => error = l10n.customReminderLabel(
-                      ReminderPlanner.maxOffsetDays,
-                    ),
-                  );
-                  return;
-                }
-                Navigator.of(context).pop(n);
-              },
-              child: Text(l10n.confirm),
-            ),
-          ],
-        ),
-      ),
-    );
-    controller.dispose();
-
-    if (picked != null && !_remindDays.contains(picked)) {
-      Haptics.tap();
-      setState(() => _remindDays.add(picked));
+    setState(() => _saving = true);
+    try {
+      await _persist(l10n);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l10n.genericError)));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
-  Future<void> _save() async {
-    final l10n = context.l10n;
-    if (!_formKey.currentState!.validate()) return;
-
+  Future<void> _persist(AppLocalizations l10n) async {
     final repo = ref.read(subscriptionRepoProvider);
     final premium = ref.read(premiumServiceProvider);
 
     if (!isEdit) {
       final activeCount = await repo.countActive();
+      if (!mounted) return;
       if (!premium.canAddSubscription(activeCount)) {
-        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -846,6 +835,7 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
       cycle: cycle,
       firstBillingDate: _firstDate!,
       status: widget.existing?.status ?? SubStatus.active,
+      statusChangedAt: widget.existing?.statusChangedAt,
       paymentMethod: _payment.text.trim(),
       notes: _notes.text.trim(),
       isTrial: _isTrial,
@@ -871,9 +861,14 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
     }
 
     // Price went up? Make the yearly impact impossible to miss.
-    final oldPrice = widget.existing?.priceMinor;
-    if (isEdit && oldPrice != null && priceMinor > oldPrice && mounted) {
-      final deltaMonthly = CycleMath.monthlyCost(priceMinor - oldPrice, cycle);
+    final old = widget.existing;
+    // Compare like units. Changing currency alone has no known price delta.
+    final deltaMonthly = old == null || old.currencyCode != sub.currencyCode
+        ? 0.0
+        : CycleMath.monthlyCost(priceMinor, cycle) -
+              CycleMath.monthlyCost(old.priceMinor, old.cycle);
+    // Less than half a cent would be shown as an increase of 0.00.
+    if (deltaMonthly >= 0.5 && mounted) {
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(

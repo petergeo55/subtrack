@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../domain/logic/reminder_planner.dart';
 import '../../domain/models/billing_cycle.dart';
 import '../../domain/models/subscription.dart';
+import '../repositories/settings_repository.dart';
 
 /// Serializes app data to/from the Subtrack backup format.
 ///
@@ -26,6 +27,13 @@ class BackupCodec {
     required Map<String, Object?> settings,
     DateTime? exportedAt,
   }) {
+    // Old databases can hold rows whose parent is gone. They are invisible in
+    // the app and restore rejects them, so they must not block a backup.
+    final subIds = subscriptions.map((s) => s.id).toSet();
+    final keptPartners = partners.where(
+      (p) => subIds.contains(p.subscriptionId),
+    );
+    final partnerIds = keptPartners.map((p) => p.id).toSet();
     final doc = <String, Object?>{
       'app': 'Subtrack',
       'version': formatVersion,
@@ -59,7 +67,7 @@ class BackupCodec {
       ],
       'priceChanges': [
         for (final p in priceChanges)
-          {
+          if (subIds.contains(p.subscriptionId)) {
             'subscriptionId': p.subscriptionId,
             'oldPriceMinor': p.oldPriceMinor,
             'newPriceMinor': p.newPriceMinor,
@@ -68,7 +76,7 @@ class BackupCodec {
       ],
       'renewals': [
         for (final r in renewals)
-          {
+          if (subIds.contains(r.subscriptionId)) {
             'subscriptionId': r.subscriptionId,
             'dueDate': _date(r.dueDate),
             'outcome': r.outcome.name,
@@ -78,7 +86,7 @@ class BackupCodec {
           },
       ],
       'partners': [
-        for (final p in partners)
+        for (final p in keptPartners)
           {
             'id': p.id,
             'subscriptionId': p.subscriptionId,
@@ -89,30 +97,40 @@ class BackupCodec {
       ],
       'partnerPayments': [
         for (final pay in partnerPayments)
-          {
+          if (partnerIds.contains(pay.partnerId)) {
             'partnerId': pay.partnerId,
             'periodDue': _date(pay.periodDue),
             'paidAt': pay.paidAt.toIso8601String(),
           },
       ],
     };
-    return const JsonEncoder.withIndent('  ').convert(doc);
+    // Refuse to share an unrestorable file. Never truncate notes or history.
+    _int(
+      settings['monthlyBudgetMinor'],
+      'monthlyBudgetMinor',
+      max: AppSettings.maxBudgetMinor,
+    );
+    _decodeDocument(doc);
+    final raw = const JsonEncoder.withIndent('  ').convert(doc);
+    if (utf8.encode(raw).length > maxFileBytes) {
+      throw const BackupFormatException('Backup file is too large.');
+    }
+    return raw;
   }
 
   /// Hard limits. A backup file is untrusted input — someone can hand the user
   /// a crafted "backup" to import. Every bound below turns a crash, a hang or
   /// a nonsense total into a clean [BackupFormatException].
   static const _maxRows = 20000;
-  static const _maxTextLength = 2000;
+  static const maxTextLength = 2000;
 
   /// Upper bound on the raw file, checked by the caller BEFORE the file is
   /// read into memory. 20k rows of JSON is comfortably under this; anything
   /// larger is refused instead of OOM-ing on readAsString/jsonDecode.
   static const maxFileBytes = 32 * 1024 * 1024;
 
-  /// ~1,000,000.00 in major units. Also keeps `priceMinor * 12` far from
-  /// overflow and keeps chart/loop math sane.
-  static const _maxPriceMinor = 100000000;
+  /// Seven whole digits and two fractional digits, as in the price form.
+  static const maxPriceMinor = 999999999;
   static final _minDate = DateTime.utc(1970);
   static final _maxDate = DateTime.utc(2100);
 
@@ -123,6 +141,10 @@ class BackupCodec {
     } on FormatException {
       throw const BackupFormatException('File is not valid JSON.');
     }
+    return _decodeDocument(parsed);
+  }
+
+  static BackupData _decodeDocument(Object? parsed) {
     // 'SubTracker' accepted for backups exported before the app was renamed.
     if (parsed is! Map<String, Object?> ||
         (parsed['app'] != 'Subtrack' && parsed['app'] != 'SubTracker')) {
@@ -133,6 +155,9 @@ class BackupCodec {
       throw BackupFormatException('Unsupported backup version: $version.');
     }
 
+    if (parsed['subscriptions'] is! List) {
+      throw const BackupFormatException('Missing subscriptions.');
+    }
     final subs = <Subscription>[];
     for (final m in _rows(parsed['subscriptions'])) {
       subs.add(
@@ -146,7 +171,7 @@ class BackupCodec {
             m['priceMinor'],
             'priceMinor',
             min: 0,
-            max: _maxPriceMinor,
+            max: maxPriceMinor,
           ),
           currencyCode: _currency(m['currency']),
           cycle: _cycle(m['cycle']),
@@ -176,13 +201,13 @@ class BackupCodec {
             m['oldPriceMinor'],
             'oldPriceMinor',
             min: 0,
-            max: _maxPriceMinor,
+            max: maxPriceMinor,
           ),
           newPriceMinor: _int(
             m['newPriceMinor'],
             'newPriceMinor',
             min: 0,
-            max: _maxPriceMinor,
+            max: maxPriceMinor,
           ),
           changedAt: _date2(m['changedAt'], 'changedAt'),
         ),
@@ -202,7 +227,7 @@ class BackupCodec {
             m['amountMinor'],
             'amountMinor',
             min: 0,
-            max: _maxPriceMinor,
+            max: maxPriceMinor,
           ),
           currencyCode: _currency(m['currency']),
           recordedAt: _optionalDate(m['recordedAt']) ?? DateTime.now(),
@@ -221,7 +246,7 @@ class BackupCodec {
             m['shareMinor'],
             'shareMinor',
             min: 0,
-            max: _maxPriceMinor,
+            max: maxPriceMinor,
           ),
           createdAt: _optionalDate(m['createdAt']) ?? DateTime.now(),
         ),
@@ -237,6 +262,19 @@ class BackupCodec {
           paidAt: _optionalDate(m['paidAt']) ?? DateTime.now(),
         ),
       );
+    }
+
+    // replaceAll remaps IDs. Reject ambiguous or missing parents before
+    // offering to replace the current data, so no history disappears.
+    final subIds = subs.map((s) => s.id).toSet();
+    final partnerIds = partners.map((p) => p.id).toSet();
+    if (subIds.length != subs.length ||
+        partnerIds.length != partners.length ||
+        changes.any((p) => !subIds.contains(p.subscriptionId)) ||
+        renewals.any((r) => !subIds.contains(r.subscriptionId)) ||
+        partners.any((p) => !subIds.contains(p.subscriptionId)) ||
+        partnerPayments.any((p) => !partnerIds.contains(p.partnerId))) {
+      throw const BackupFormatException('Invalid backup references.');
     }
 
     final settings = parsed['settings'];
@@ -294,7 +332,7 @@ class BackupCodec {
   static String _text(Object? v, String field) {
     if (v == null) return '';
     if (v is! String) throw BackupFormatException('Invalid $field.');
-    if (v.length > _maxTextLength) {
+    if (v.length > maxTextLength) {
       throw BackupFormatException('$field is too long.');
     }
     return v;
@@ -309,7 +347,7 @@ class BackupCodec {
   /// names at the codec so import fails with a clear message instead of a
   /// rolled-back DB CHECK violation.
   static String _name(Object? v) {
-    final name = _text(v, 'name');
+    final name = _text(v, 'name').trim();
     if (name.isEmpty || name.length > 120) {
       throw const BackupFormatException('Invalid subscription name.');
     }
@@ -318,7 +356,7 @@ class BackupCodec {
 
   /// DB column is `withLength(min: 1, max: 60)` — same reasoning as [_name].
   static String _partnerName(Object? v) {
-    final name = _text(v, 'partner name');
+    final name = _text(v, 'partner name').trim();
     if (name.isEmpty || name.length > 60) {
       throw const BackupFormatException('Invalid partner name.');
     }
@@ -353,10 +391,14 @@ class BackupCodec {
   /// Dates outside [1970, 2100] would make renewal loops iterate for tens of
   /// thousands of periods (a hang the user can't escape).
   static DateTime _date2(Object? v, String field) {
-    final parsed = DateTime.tryParse(_text(v, field));
+    final raw = _text(v, field);
+    final parsed = DateTime.tryParse(raw);
+    // DateTime.parse silently normalizes impossible dates. Compare civil
+    // days, including at the limits in time zones east and west of UTC.
     if (parsed == null ||
-        parsed.isBefore(_minDate) ||
-        parsed.isAfter(_maxDate)) {
+        !raw.startsWith(_date(parsed)) ||
+        parsed.year < _minDate.year ||
+        parsed.year > _maxDate.year) {
       throw BackupFormatException('Invalid $field.');
     }
     return parsed;
@@ -424,7 +466,9 @@ class BackupCodec {
     // backup) would execute on export+open. Prefixing with an apostrophe
     // makes the cell literal text everywhere.
     var value = v;
-    if (value.isNotEmpty && _formulaTriggers.contains(value[0])) {
+    final trimmed = value.trimLeft();
+    if ((value.isNotEmpty && _formulaTriggers.contains(value[0])) ||
+        (trimmed.isNotEmpty && _formulaTriggers.contains(trimmed[0]))) {
       value = "'$value";
     }
     if (value.contains(',') ||

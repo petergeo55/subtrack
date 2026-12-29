@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show Bidi;
 
 import '../../l10n/generated/app_localizations.dart';
 import '../domain/models/billing_cycle.dart';
@@ -9,6 +10,19 @@ export '../../l10n/generated/app_localizations.dart';
 extension L10nContext on BuildContext {
   AppLocalizations get l10n => AppLocalizations.of(this)!;
 }
+
+/// Keeps "+5%" or "USD ($)" in order inside Arabic text.
+String ltr(String text) => '\u2066$text\u2069';
+
+/// A name follows its own script, so "OSN+" keeps its plus sign in Arabic.
+TextDirection nameDirection(String name) =>
+    Bidi.startsWithRtl(name) ? TextDirection.rtl : TextDirection.ltr;
+
+/// The screen's start side, for text that sets its own direction.
+TextAlign startAlign(BuildContext context) =>
+    Directionality.of(context) == TextDirection.rtl
+    ? TextAlign.right
+    : TextAlign.left;
 
 extension SubCategoryL10n on SubCategory {
   String label(AppLocalizations l10n) => switch (this) {
@@ -32,6 +46,12 @@ extension SubCategoryL10n on SubCategory {
   };
 
   /// Accent used behind category icons (mirrors the Stitch dashboard tiles).
+  /// [accent], lightened enough to read on dark cards.
+  Color accentIn(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? Color.lerp(accent, Colors.white, 0.3)!
+      : accent;
+
   Color get accent => switch (this) {
     SubCategory.entertainment => const Color(0xFFE11D48),
     SubCategory.music => const Color(0xFF22C55E),

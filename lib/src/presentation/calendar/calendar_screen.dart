@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -59,7 +57,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       year: _month.year,
       month: _month.month,
     );
-    final now = DateTime.now();
+    final now = ref.watch(todayProvider);
     final isThisMonth = _month.year == now.year && _month.month == now.month;
 
     final selected = _selectedDay == null
@@ -67,7 +65,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         : (byDay[_selectedDay] ?? const <Subscription>[]);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.calendarTitle), centerTitle: true),
+      appBar: AppBar(title: Text(l10n.calendarTitle)),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
@@ -76,11 +74,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             children: [
               IconButton(
                 onPressed: () => _shiftMonth(-1),
-                icon: Icon(
-                  Directionality.of(context) == ui.TextDirection.rtl
-                      ? Icons.chevron_right
-                      : Icons.chevron_left,
-                ),
+                icon: const Icon(Icons.chevron_left),
               ),
               Expanded(
                 child: Text(
@@ -91,11 +85,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               ),
               IconButton(
                 onPressed: () => _shiftMonth(1),
-                icon: Icon(
-                  Directionality.of(context) == ui.TextDirection.rtl
-                      ? Icons.chevron_left
-                      : Icons.chevron_right,
-                ),
+                icon: const Icon(Icons.chevron_right),
               ),
             ],
           ),
@@ -156,14 +146,13 @@ class _MonthGrid extends StatelessWidget {
     final locale = Localizations.localeOf(context).toString();
     final scheme = Theme.of(context).colorScheme;
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
-    // Column of the 1st, with Monday as the leading weekday.
-    final leading = (month.weekday - DateTime.monday) % 7;
-
-    // Localized Mon..Sun headers.
-    final monday = DateTime(2024, 1, 1); // a Monday
+    // Weeks start where the date picker starts them (Saturday in Arabic).
+    final first = MaterialLocalizations.of(context).firstDayOfWeekIndex;
+    final leading = (month.weekday - first) % 7;
+    final firstDay = DateTime(2024, 1, 7 + first); // Jan 7 is a Sunday
     final headers = [
       for (var i = 0; i < 7; i++)
-        DateFormat.E(locale).format(monday.add(Duration(days: i))),
+        DateFormat.E(locale).format(DateUtils.addDaysToDate(firstDay, i)),
     ];
 
     return Card(
@@ -283,7 +272,13 @@ class _DayRenewalRow extends ConsumerWidget {
           imagePath: sub.imagePath,
           size: 44,
         ),
-        title: Text(sub.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: Text(
+          sub.name,
+          textDirection: nameDirection(sub.name),
+          textAlign: startAlign(context),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         trailing: Text(
           Money.format(sub.priceMinor, sub.currencyCode),
           style: Theme.of(context).textTheme.titleSmall?.merge(Money.tabular),

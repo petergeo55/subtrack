@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import '../data/backup/backup_codec.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/subscription_repository.dart';
+import 'bounded_picker.dart';
 
 /// JSON backup, CSV and PDF export, plus backup import.
 ///
@@ -18,8 +19,6 @@ import '../data/repositories/subscription_repository.dart';
 /// in the app. Sharing an [XFile] opens the system sheet where "Save to
 /// Files", Drive, mail and messaging apps all appear, so the user still picks
 /// the destination and the app still needs no storage permission.
-///
-/// Import stays on `file_selector`: `openFile()` *is* implemented on Android.
 class ExportService {
   ExportService(this._subs);
 
@@ -27,7 +26,10 @@ class ExportService {
 
   /// Returns true if the share sheet was opened, false if the user dismissed
   /// it without picking a target.
-  Future<bool> exportJson(AppSettings settings) async {
+  Future<bool> exportJson(
+    AppSettings settings, {
+    required Future<bool> Function() beforeShare,
+  }) async {
     final data = BackupCodec.encodeJson(
       subscriptions: await _subs.getAll(),
       priceChanges: await _subs.getAllPriceChanges(),
@@ -37,6 +39,7 @@ class ExportService {
       settings: settings.toBackupMap(),
     );
     return _share(
+      beforeShare: beforeShare,
       bytes: Uint8List.fromList(utf8.encode(data)),
       name: 'subtrack-backup-${_stamp()}.json',
       mime: 'application/json',
@@ -44,9 +47,10 @@ class ExportService {
   }
 
   /// CSV of subscriptions (Premium).
-  Future<bool> exportCsv() async {
+  Future<bool> exportCsv({required Future<bool> Function() beforeShare}) async {
     final csv = BackupCodec.encodeCsv(await _subs.getAll());
     return _share(
+      beforeShare: beforeShare,
       bytes: Uint8List.fromList(utf8.encode(csv)),
       name: 'subtrack-${_stamp()}.csv',
       mime: 'text/csv',
@@ -55,65 +59,67 @@ class ExportService {
 
   /// Shares an already-built PDF report (Premium). Building the bytes is
   /// [PdfReport]'s job — this method only owns the destination.
-  Future<bool> savePdf(Uint8List bytes) {
+  Future<bool> savePdf(
+    Uint8List bytes, {
+    required Future<bool> Function() beforeShare,
+  }) {
     return _share(
+      beforeShare: beforeShare,
       bytes: bytes,
       name: 'subtrack-report-${_stamp()}.pdf',
       mime: 'application/pdf',
     );
   }
 
-  /// Writes [bytes] to a private cache file and hands it to the system share
-  /// sheet. The cache copy is the only way to expose a file to other apps
-  /// without a storage permission; Android reclaims the directory on its own,
-  /// and each export overwrites its predecessor by name.
+  /// Android share_plus copies into its own provider directory. Remove
+  /// our source even when sharing is cancelled or throws.
   Future<bool> _share({
+    required Future<bool> Function() beforeShare,
     required Uint8List bytes,
     required String name,
     required String mime,
   }) async {
     final dir = await getTemporaryDirectory();
-    final file = File('${dir.path}/$name');
-    await file.writeAsBytes(bytes, flush: true);
+    final staging = await dir.createTemp('subtrack-');
+    final file = File('${staging.path}/$name');
+    try {
+      await file.writeAsBytes(bytes, flush: true);
 
-    final result = await SharePlus.instance.share(
-      ShareParams(files: [XFile(file.path, mimeType: mime, name: name)]),
-    );
-    return result.status == ShareResultStatus.success;
+      if (!await beforeShare()) return false;
+      final result = await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: mime, name: name)],
+        ),
+      );
+      return result.status == ShareResultStatus.success;
+    } finally {
+      try {
+        if (await file.exists()) await file.delete();
+        await staging.delete();
+      } on FileSystemException {
+        // Cache eviction is best effort.
+      }
+    }
   }
 
   /// Lets the user pick a backup file; parses and returns it (validation
   /// errors surface as [BackupFormatException]). Applying it to the DB is the
   /// caller's job so the UI can confirm the destructive replace first.
-  Future<BackupData?> pickAndParseBackup() async {
-    final file = await openFile(
-      acceptedTypeGroups: const [
-        XTypeGroup(
-          label: 'JSON',
-          extensions: ['json'],
-          mimeTypes: ['application/json'],
-        ),
-      ],
-    );
-    if (file == null) return null;
-    // Check the size BEFORE reading the file into memory. The codec's row and
-    // text caps only kick in after the whole file is materialized and parsed,
-    // so a multi-GB file renamed to .json would OOM the process on
-    // readAsString/jsonDecode. A legitimate backup (max 20k rows) is a few MB.
-    if (await file.length() > BackupCodec.maxFileBytes) {
-      throw const BackupFormatException('Backup file is too large.');
-    }
-
-    // NOT `file.readAsString()`. On Android, file_selector returns an
-    // in-memory XFile.fromData, and cross_file decodes those bytes with
-    // `String.fromCharCodes` — which treats every byte as a code unit and
-    // ignores the encoding entirely. Any non-ASCII text (every Arabic name
-    // in a backup) comes back as mojibake. Decoding the bytes as UTF-8
-    // ourselves is the only correct read; `allowMalformed` keeps a corrupt
-    // file a clean parse failure instead of a crash.
-    final raw = utf8.decode(await file.readAsBytes(), allowMalformed: true);
-    return BackupCodec.decodeJson(raw);
-  }
+  Future<BackupData?> pickAndParseBackup() => pickBounded(
+    type: const XTypeGroup(
+      label: 'JSON',
+      extensions: ['json'],
+      mimeTypes: ['application/json'],
+    ),
+    limit: BackupCodec.maxFileBytes,
+    image: false,
+    tooLarge: const BackupFormatException('Backup file is too large.'),
+    read: (file, _) async {
+      // Decode bytes explicitly so Arabic survives in-memory XFiles too.
+      final raw = utf8.decode(await file.readAsBytes());
+      return BackupCodec.decodeJson(raw);
+    },
+  );
 
   static String _stamp() {
     final now = DateTime.now();

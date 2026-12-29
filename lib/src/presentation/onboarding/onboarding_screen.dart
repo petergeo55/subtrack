@@ -4,14 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/haptics.dart';
 import '../../core/l10n_ext.dart';
 import '../../providers.dart';
-import '../../services/notification_service.dart';
 
 /// 3-screen intro shown once, with skip. The notification permission is
 /// requested on the last page so the system dialog appears in context.
 class OnboardingScreen extends ConsumerStatefulWidget {
-  const OnboardingScreen({super.key, required this.onDone});
-
-  final VoidCallback onDone;
+  const OnboardingScreen({super.key});
 
   @override
   ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
@@ -29,11 +26,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   Future<void> _finish() async {
     Haptics.success();
-    await NotificationService.instance.requestPermission();
+    try {
+      await ref.read(notificationServiceProvider).requestPermission();
+    } catch (_) {
+      // A missing permission dialog must not trap the user in onboarding.
+    }
+    if (!mounted) return;
     await ref
         .read(settingsProvider.notifier)
         .update((s) => s.copyWith(onboardingDone: true));
-    widget.onDone();
   }
 
   @override
@@ -67,38 +68,42 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   final (icon, title, body) = pages[i];
                   return Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 32),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 96,
-                          height: 96,
-                          decoration: BoxDecoration(
-                            color: scheme.primaryContainer,
-                            borderRadius: BorderRadius.circular(28),
-                          ),
-                          child: Icon(icon, size: 44, color: Colors.white),
+                    child: Center(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 96,
+                              height: 96,
+                              decoration: BoxDecoration(
+                                color: scheme.primaryContainer,
+                                borderRadius: BorderRadius.circular(28),
+                              ),
+                              child: Icon(icon, size: 44, color: Colors.white),
+                            ),
+                            const SizedBox(height: 40),
+                            Text(
+                              title,
+                              style: Theme.of(context).textTheme.headlineLarge,
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              body,
+                              style: Theme.of(context).textTheme.bodyLarge
+                                  ?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 40),
-                        Text(
-                          title,
-                          style: Theme.of(context).textTheme.headlineLarge,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          body,
-                          style: Theme.of(context).textTheme.bodyLarge
-                              ?.copyWith(color: scheme.onSurfaceVariant),
-                        ),
-                      ],
+                      ),
                     ),
                   );
                 },
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
               child: Row(
                 children: [
                   for (var i = 0; i < pages.length; i++)
@@ -114,21 +119,27 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         borderRadius: BorderRadius.circular(4),
                       ),
                     ),
-                  const Spacer(),
-                  FilledButton(
-                    onPressed: () {
-                      if (_page == pages.length - 1) {
-                        _finish();
-                      } else {
-                        Haptics.tap();
-                        _controller.nextPage(
-                          duration: const Duration(milliseconds: 300),
-                          curve: Curves.easeOutCubic,
-                        );
-                      }
-                    },
-                    child: Text(
-                      _page == pages.length - 1 ? l10n.getStarted : l10n.next,
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: FilledButton(
+                        onPressed: () {
+                          if (_page == pages.length - 1) {
+                            _finish();
+                          } else {
+                            Haptics.tap();
+                            _controller.nextPage(
+                              duration: const Duration(milliseconds: 300),
+                              curve: Curves.easeOutCubic,
+                            );
+                          }
+                        },
+                        child: Text(
+                          _page == pages.length - 1
+                              ? l10n.getStarted
+                              : l10n.next,
+                        ),
+                      ),
                     ),
                   ),
                 ],

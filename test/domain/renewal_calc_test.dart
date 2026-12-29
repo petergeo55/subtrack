@@ -3,6 +3,76 @@ import 'package:subtrack/src/domain/logic/renewal_calc.dart';
 import 'package:subtrack/src/domain/models/billing_cycle.dart';
 
 void main() {
+  test('a start date returns the same dates as filtering the full list', () {
+    for (final cycle in const [
+      BillingCycle.weekly(),
+      BillingCycle.monthly(),
+      BillingCycle.quarterly(),
+      BillingCycle.yearly(),
+      BillingCycle.custom(1),
+      BillingCycle.custom(45),
+    ]) {
+      for (final first in [
+        DateTime(2023, 1, 31),
+        DateTime(2024, 2, 29),
+        DateTime(2024, 11, 15),
+      ]) {
+        final all = RenewalCalculator.renewalsThrough(
+          first,
+          cycle,
+          until: DateTime(2028),
+        );
+        // Every day, so due dates, gaps, leap days and clock changes count.
+        for (var i = -40; i < 1100; i++) {
+          final from = DateTime(first.year, first.month, first.day + i);
+          final until = DateTime(from.year, from.month, from.day + 40);
+          expect(
+            RenewalCalculator.renewalsThrough(
+              first,
+              cycle,
+              from: from,
+              until: until,
+            ),
+            all.where((d) => !d.isBefore(from) && !d.isAfter(until)).toList(),
+            reason: '${cycle.encode()} $first from $from',
+          );
+        }
+      }
+    }
+  });
+
+  group('RenewalCalculator.currentRenewal', () {
+    for (final (today, expected) in [
+      (DateTime(2026, 1, 2), DateTime(2026, 1, 31)),
+      (DateTime(2026, 2, 28, 17), DateTime(2026, 2, 28)),
+      (DateTime(2026, 3, 1), DateTime(2026, 2, 28)),
+      (DateTime(2026, 3, 30), DateTime(2026, 2, 28)),
+      (DateTime(2026, 3, 31), DateTime(2026, 3, 31)),
+    ]) {
+      test('Jan 31 monthly on $today', () {
+        expect(
+          RenewalCalculator.currentRenewal(
+            DateTime(2026, 1, 31, 9),
+            const BillingCycle.monthly(),
+            today: today,
+          ),
+          expected,
+        );
+      });
+    }
+
+    test('counts calendar days across the Egyptian clock change', () {
+      expect(
+        RenewalCalculator.currentRenewal(
+          DateTime(2026, 4, 18),
+          const BillingCycle.weekly(),
+          today: DateTime(2026, 4, 25),
+        ),
+        DateTime(2026, 4, 25),
+      );
+    });
+  });
+
   group('RenewalCalculator.nextRenewal', () {
     test('future first billing date is returned as-is', () {
       final next = RenewalCalculator.nextRenewal(
@@ -69,6 +139,24 @@ void main() {
       expect(next.difference(DateTime(2026, 6, 1)).inDays % 7, 0);
     });
 
+    test('weekly stays on Monday across the October clock change', () {
+      final next = RenewalCalculator.nextRenewal(
+        DateTime(2026, 10, 26),
+        const BillingCycle.weekly(),
+        after: DateTime(2026, 10, 27),
+      );
+      expect(next, DateTime(2026, 11, 2));
+    });
+
+    test('monthly keeps April 30 across the 2027 clock change', () {
+      final next = RenewalCalculator.nextRenewal(
+        DateTime(2027, 1, 30),
+        const BillingCycle.monthly(),
+        after: DateTime(2027, 4, 1),
+      );
+      expect(next, DateTime(2027, 4, 30));
+    });
+
     test('custom N-day cycle', () {
       final next = RenewalCalculator.nextRenewal(
         DateTime(2026, 7, 1),
@@ -76,6 +164,21 @@ void main() {
         after: DateTime(2026, 7, 7),
       );
       expect(next, DateTime(2026, 7, 11));
+    });
+
+    test('quarterly keeps the original months and day after a long gap', () {
+      final first = DateTime(2000, 1, 31);
+      const cycle = BillingCycle.quarterly();
+      final april = RenewalCalculator.nextRenewal(
+        first,
+        cycle,
+        after: DateTime(2026, 3, 15),
+      );
+      expect(april, DateTime(2026, 4, 30));
+      expect(
+        RenewalCalculator.nextRenewal(first, cycle, after: april),
+        DateTime(2026, 7, 31),
+      );
     });
 
     test('yearly advances by whole years', () {
@@ -89,6 +192,33 @@ void main() {
   });
 
   group('RenewalCalculator.renewalsThrough', () {
+    test('weekly stays at midnight across the April clock change', () {
+      final dates = RenewalCalculator.renewalsThrough(
+        DateTime(2026, 4, 20),
+        const BillingCycle.weekly(),
+        until: DateTime(2026, 5, 11),
+      );
+      expect(dates, [
+        DateTime(2026, 4, 20),
+        DateTime(2026, 4, 27),
+        DateTime(2026, 5, 4),
+        DateTime(2026, 5, 11),
+      ]);
+    });
+
+    test('weekly stays at midnight across the October clock change', () {
+      final dates = RenewalCalculator.renewalsThrough(
+        DateTime(2026, 10, 26),
+        const BillingCycle.weekly(),
+        until: DateTime(2026, 11, 9),
+      );
+      expect(dates, [
+        DateTime(2026, 10, 26),
+        DateTime(2026, 11, 2),
+        DateTime(2026, 11, 9),
+      ]);
+    });
+
     test('lists every monthly due date from anchor through end', () {
       final dates = RenewalCalculator.renewalsThrough(
         DateTime(2026, 1, 15),
@@ -116,6 +246,16 @@ void main() {
   });
 
   group('RenewalCalculator.daysUntil', () {
+    test('counts calendar days across the April clock change', () {
+      expect(
+        RenewalCalculator.daysUntil(
+          DateTime(2026, 4, 26),
+          DateTime(2026, 4, 23),
+        ),
+        3,
+      );
+    });
+
     test('ignores time-of-day', () {
       expect(
         RenewalCalculator.daysUntil(

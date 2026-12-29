@@ -12,6 +12,7 @@
          debug builds keep hot-reload connectivity. -->
 
     <application
+        android:supportsRtl="true"
         android:label="Subtrack"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"

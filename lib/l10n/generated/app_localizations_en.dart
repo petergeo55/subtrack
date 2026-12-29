@@ -1,3 +1,5 @@
+// ignore_for_file: text_direction_code_point_in_literal, text_direction_code_point_in_comment
+
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
 import 'app_localizations.dart';
@@ -84,6 +86,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activeSubscriptions => 'Active Subscriptions';
 
   @override
+  String get searchCurrencies => 'Search currencies...';
+
+  @override
   String get searchHint => 'Search subscriptions...';
 
   @override
@@ -110,6 +115,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get searchNoResults => 'Nothing matches your search';
+
+  @override
+  String get filterAndSort => 'Filter and sort';
 
   @override
   String get filterAll => 'All';
@@ -200,10 +208,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get paymentMethodHint => 'e.g., Visa •••• 4242';
 
   @override
+  String textTooLong(int max) {
+    return 'Use at most $max characters.';
+  }
+
+  @override
   String get notes => 'Notes (Optional)';
 
   @override
   String get notesHint => 'Add any details or links...';
+
+  @override
+  String get colorRed => 'Red';
+
+  @override
+  String get colorGold => 'Gold';
+
+  @override
+  String get colorGreen => 'Green';
+
+  @override
+  String get colorBlue => 'Blue';
+
+  @override
+  String get colorPurple => 'Purple';
+
+  @override
+  String get colorPink => 'Pink';
 
   @override
   String get colorIndicator => 'Color Indicator';
@@ -253,6 +284,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String lastNMonths(int months) {
     return 'Last $months months';
   }
+
+  @override
+  String get subscriptionDetails => 'Subscription Details';
 
   @override
   String get details => 'Details';
@@ -401,10 +435,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsTitle => 'Settings';
 
   @override
-  String get settingsSubtitle =>
-      'Manage your preferences and app configuration.';
-
-  @override
   String get appearanceSection => 'APPEARANCE';
 
   @override
@@ -426,7 +456,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get defaultCurrency => 'Default Currency';
 
   @override
+  String get currencyChangeWarning =>
+      'Changing currency clears manual exchange rates and turns off your current budget.';
+
+  @override
+  String get privateReminder => 'Open Subtrack for details.';
+
+  @override
   String get exchangeRates => 'Exchange Rates';
+
+  @override
+  String exchangeRatesEmpty(String currency) {
+    return 'All your subscriptions are in $currency. A subscription in another currency will show here so you can set its rate.';
+  }
 
   @override
   String get exchangeRatesSubtitle => 'Manual rates for combining currencies';
@@ -435,9 +477,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String exchangeRateHint(String code) {
     return '1 $code =';
   }
-
-  @override
-  String get firstDayOfMonth => 'First day of month';
 
   @override
   String get monthlyBudget => 'Monthly budget';
@@ -487,14 +526,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get monthlySummarySubtitle =>
-      'A start-of-month recap of what you spent';
+      'A monthly estimate based on your active subscriptions';
 
   @override
-  String get notifSummaryTitle => 'Last month\'s subscriptions';
+  String get notifSummaryTitle => 'Estimated monthly cost';
 
   @override
   String notifSummaryBody(String amount) {
-    return 'You spent $amount on subscriptions.';
+    return 'Your subscriptions cost about $amount a month.';
   }
 
   @override
@@ -530,7 +569,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importConfirmBody =>
-      'Importing a backup replaces every subscription and setting currently in the app.';
+      'Importing replaces your subscriptions and settings. A different display currency clears manual exchange rates.';
 
   @override
   String get importDone => 'Backup restored';
@@ -595,6 +634,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get restorePurchases => 'Restore purchases';
 
   @override
+  String get purchaseFailed => 'The purchase did not go through. Try again.';
+
+  @override
+  String get restoreNothing =>
+      'No previous purchase found on this Google account.';
+
+  @override
+  String get restoreFailed => 'Could not reach Google Play. Try again later.';
+
+  @override
+  String get purchaseWaiting =>
+      'Your payment is still pending. Premium unlocks once Google Play confirms it.';
+
+  @override
   String get purchasePending => 'Purchase pending...';
 
   @override
@@ -647,7 +700,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get totalPaidSoFar => 'Total paid so far';
 
   @override
-  String get exportFailed => 'Could not create the report';
+  String get exportFailed => 'Could not export the file';
 
   @override
   String get exportPdf => 'Export PDF report';
@@ -857,6 +910,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pinWrong => 'Wrong PIN, try again';
 
   @override
+  String pinTooManyAttempts(String time) {
+    return 'Too many wrong attempts. Try again in $time.';
+  }
+
+  @override
+  String get pinUseBiometric => 'Unlock with biometrics';
+
+  @override
+  String get pinDeleteDigit => 'Delete last digit';
+
+  @override
+  String pinDigitsEntered(int count, int total) {
+    return '$count of $total digits entered';
+  }
+
+  @override
   String get pinMismatch => 'PINs didn\'t match, try again';
 
   @override
@@ -873,6 +942,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get retry => 'Retry';
+
+  @override
+  String get discardChanges => 'Discard changes?';
+
+  @override
+  String get editPartner => 'Edit partner';
+
+  @override
+  String get loadFailed => 'Could not load your data. Please try again.';
 
   @override
   String get genericError => 'Something went wrong';

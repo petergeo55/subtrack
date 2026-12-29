@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../core/l10n_ext.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/money.dart';
 import '../../domain/logic/insights.dart';
+import '../../domain/models/subscription.dart';
 import '../../providers.dart';
 import '../calendar/calendar_screen.dart';
 import '../subscriptions/add_edit_screen.dart';
@@ -48,7 +48,7 @@ class DashboardScreen extends ConsumerWidget {
         error: (e, _) => EmptyState(
           icon: Icons.error_outline,
           title: l10n.genericError,
-          body: '$e',
+          body: l10n.loadFailed,
         ),
         data: (subs) {
           if (subs.isEmpty) {
@@ -78,6 +78,10 @@ class DashboardScreen extends ConsumerWidget {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
+              if (subs.any(
+                (s) => s.remindersEnabled && s.status == SubStatus.active,
+              ))
+                const NotificationWarning(),
               _TotalsCard(monthly: monthly, yearly: yearly, currency: currency),
               if (isPremium && budgetMinor > 0) ...[
                 const SizedBox(height: 12),
@@ -133,7 +137,9 @@ class _TotalsCard extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final labelStyle = text.labelMedium?.copyWith(
       color: scheme.onSurfaceVariant,
-      letterSpacing: 1.2,
+      letterSpacing: Localizations.localeOf(context).languageCode == 'ar'
+          ? 0
+          : 1.2,
     );
 
     return Semantics(
@@ -285,26 +291,41 @@ class _BudgetCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(
-                  over
-                      ? Icons.warning_amber_rounded
-                      : Icons.account_balance_wallet_outlined,
-                  size: 20,
-                  color: barColor,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(l10n.monthlyBudget, style: text.titleMedium),
-                ),
-                Text(
-                  '${Money.format(spentMinor, currency)} / ${Money.format(budgetMinor, currency)}',
-                  style: text.bodyMedium
-                      ?.copyWith(color: scheme.onSurfaceVariant)
-                      .merge(Money.tabular),
-                ),
-              ],
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        over
+                            ? Icons.warning_amber_rounded
+                            : Icons.account_balance_wallet_outlined,
+                        size: 20,
+                        color: barColor,
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          l10n.monthlyBudget,
+                          style: text.titleMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    '${Money.format(spentMinor, currency)} / ${Money.format(budgetMinor, currency)}',
+                    style: text.bodyMedium
+                        ?.copyWith(color: scheme.onSurfaceVariant)
+                        .merge(Money.tabular),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 12),
             ClipRRect(
@@ -341,69 +362,84 @@ class _CategoryGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        mainAxisExtent: 84,
-      ),
-      itemCount: spends.length,
-      itemBuilder: (context, i) {
-        final s = spends[i];
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
+    final columns =
+        MediaQuery.sizeOf(context).width < 360 ||
+            MediaQuery.textScalerOf(context).scale(14) > 18
+        ? 1
+        : 2;
+    return Column(
+      children: [
+        for (var i = 0; i < spends.length; i += columns) ...[
+          if (i > 0) const SizedBox(height: 12),
+          IntrinsicHeight(
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (j, s) in spends.skip(i).take(columns).indexed) ...[
+                  if (j > 0) const SizedBox(width: 12),
+                  Expanded(
+                    child: _CategoryTile(spend: s, currency: currency),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _CategoryTile extends StatelessWidget {
+  const _CategoryTile({required this.spend, required this.currency});
+
+  final CategorySpend spend;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final accent = spend.category.accentIn(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
                 Container(
-                  width: 44,
-                  height: 44,
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
-                    color: s.category.accent.withValues(alpha: 0.15),
+                    color: accent.withValues(alpha: 0.15),
                     shape: BoxShape.circle,
                   ),
-                  child: Icon(
-                    s.category.icon,
-                    color: s.category.accent,
-                    size: 22,
-                  ),
+                  child: Icon(spend.category.icon, color: accent, size: 20),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        s.category.label(context.l10n),
-                        style: Theme.of(context).textTheme.titleSmall,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        Money.format(s.minor, currency),
-                        style: Theme.of(context).textTheme.bodyMedium
-                            ?.copyWith(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
-                            )
-                            .merge(Money.tabular),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Text(
+                      Money.format(spend.minor, currency),
+                      style: text.titleMedium?.merge(Money.tabular),
+                    ),
                   ),
                 ),
               ],
             ),
-          ),
-        );
-      },
+            const SizedBox(height: 10),
+            Text(
+              spend.category.label(context.l10n),
+              style: text.titleSmall,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -450,6 +486,7 @@ class _RenewalCard extends ConsumerWidget {
                   children: [
                     Text(
                       sub.name,
+                      textDirection: nameDirection(sub.name),
                       style: Theme.of(context).textTheme.titleMedium,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -477,17 +514,19 @@ class _RenewalCard extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    Money.format(sub.priceMinor, sub.currencyCode),
-                    style: Theme.of(
-                      context,
-                    ).textTheme.titleLarge?.merge(Money.tabular),
-                  ),
-                  ConvertedHint(sub: sub),
-                ],
+              RowEnd(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      Money.format(sub.priceMinor, sub.currencyCode),
+                      style: Theme.of(
+                        context,
+                      ).textTheme.titleLarge?.merge(Money.tabular),
+                    ),
+                    ConvertedHint(sub: sub),
+                  ],
+                ),
               ),
             ],
           ),
@@ -495,10 +534,4 @@ class _RenewalCard extends ConsumerWidget {
       ),
     );
   }
-}
-
-/// Shared date formatting for renewal dates ("Oct 24").
-String formatShortDate(BuildContext context, DateTime date) {
-  final locale = Localizations.localeOf(context).toString();
-  return DateFormat.MMMd(locale).format(date);
 }

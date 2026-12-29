@@ -1,3 +1,4 @@
+// ignore_for_file: text_direction_code_point_in_literal, text_direction_code_point_in_comment
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -230,6 +231,12 @@ abstract class AppLocalizations {
   /// **'Active Subscriptions'**
   String get activeSubscriptions;
 
+  /// No description provided for @searchCurrencies.
+  ///
+  /// In en, this message translates to:
+  /// **'Search currencies...'**
+  String get searchCurrencies;
+
   /// No description provided for @searchHint.
   ///
   /// In en, this message translates to:
@@ -265,6 +272,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Nothing matches your search'**
   String get searchNoResults;
+
+  /// No description provided for @filterAndSort.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter and sort'**
+  String get filterAndSort;
 
   /// No description provided for @filterAll.
   ///
@@ -434,6 +447,12 @@ abstract class AppLocalizations {
   /// **'e.g., Visa •••• 4242'**
   String get paymentMethodHint;
 
+  /// No description provided for @textTooLong.
+  ///
+  /// In en, this message translates to:
+  /// **'Use at most {max} characters.'**
+  String textTooLong(int max);
+
   /// No description provided for @notes.
   ///
   /// In en, this message translates to:
@@ -445,6 +464,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add any details or links...'**
   String get notesHint;
+
+  /// No description provided for @colorRed.
+  ///
+  /// In en, this message translates to:
+  /// **'Red'**
+  String get colorRed;
+
+  /// No description provided for @colorGold.
+  ///
+  /// In en, this message translates to:
+  /// **'Gold'**
+  String get colorGold;
+
+  /// No description provided for @colorGreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Green'**
+  String get colorGreen;
+
+  /// No description provided for @colorBlue.
+  ///
+  /// In en, this message translates to:
+  /// **'Blue'**
+  String get colorBlue;
+
+  /// No description provided for @colorPurple.
+  ///
+  /// In en, this message translates to:
+  /// **'Purple'**
+  String get colorPurple;
+
+  /// No description provided for @colorPink.
+  ///
+  /// In en, this message translates to:
+  /// **'Pink'**
+  String get colorPink;
 
   /// No description provided for @colorIndicator.
   ///
@@ -535,6 +590,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Last {months} months'**
   String lastNMonths(int months);
+
+  /// No description provided for @subscriptionDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription Details'**
+  String get subscriptionDetails;
 
   /// No description provided for @details.
   ///
@@ -776,12 +837,6 @@ abstract class AppLocalizations {
   /// **'Settings'**
   String get settingsTitle;
 
-  /// No description provided for @settingsSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Manage your preferences and app configuration.'**
-  String get settingsSubtitle;
-
   /// No description provided for @appearanceSection.
   ///
   /// In en, this message translates to:
@@ -824,11 +879,29 @@ abstract class AppLocalizations {
   /// **'Default Currency'**
   String get defaultCurrency;
 
+  /// No description provided for @currencyChangeWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Changing currency clears manual exchange rates and turns off your current budget.'**
+  String get currencyChangeWarning;
+
+  /// No description provided for @privateReminder.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Subtrack for details.'**
+  String get privateReminder;
+
   /// No description provided for @exchangeRates.
   ///
   /// In en, this message translates to:
   /// **'Exchange Rates'**
   String get exchangeRates;
+
+  /// No description provided for @exchangeRatesEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'All your subscriptions are in {currency}. A subscription in another currency will show here so you can set its rate.'**
+  String exchangeRatesEmpty(String currency);
 
   /// No description provided for @exchangeRatesSubtitle.
   ///
@@ -841,12 +914,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'1 {code} ='**
   String exchangeRateHint(String code);
-
-  /// No description provided for @firstDayOfMonth.
-  ///
-  /// In en, this message translates to:
-  /// **'First day of month'**
-  String get firstDayOfMonth;
 
   /// No description provided for @monthlyBudget.
   ///
@@ -929,19 +996,19 @@ abstract class AppLocalizations {
   /// No description provided for @monthlySummarySubtitle.
   ///
   /// In en, this message translates to:
-  /// **'A start-of-month recap of what you spent'**
+  /// **'A monthly estimate based on your active subscriptions'**
   String get monthlySummarySubtitle;
 
   /// No description provided for @notifSummaryTitle.
   ///
   /// In en, this message translates to:
-  /// **'Last month\'s subscriptions'**
+  /// **'Estimated monthly cost'**
   String get notifSummaryTitle;
 
   /// No description provided for @notifSummaryBody.
   ///
   /// In en, this message translates to:
-  /// **'You spent {amount} on subscriptions.'**
+  /// **'Your subscriptions cost about {amount} a month.'**
   String notifSummaryBody(String amount);
 
   /// No description provided for @notifPermissionOff.
@@ -1007,7 +1074,7 @@ abstract class AppLocalizations {
   /// No description provided for @importConfirmBody.
   ///
   /// In en, this message translates to:
-  /// **'Importing a backup replaces every subscription and setting currently in the app.'**
+  /// **'Importing replaces your subscriptions and settings. A different display currency clears manual exchange rates.'**
   String get importConfirmBody;
 
   /// No description provided for @importDone.
@@ -1130,6 +1197,30 @@ abstract class AppLocalizations {
   /// **'Restore purchases'**
   String get restorePurchases;
 
+  /// No description provided for @purchaseFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The purchase did not go through. Try again.'**
+  String get purchaseFailed;
+
+  /// No description provided for @restoreNothing.
+  ///
+  /// In en, this message translates to:
+  /// **'No previous purchase found on this Google account.'**
+  String get restoreNothing;
+
+  /// No description provided for @restoreFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reach Google Play. Try again later.'**
+  String get restoreFailed;
+
+  /// No description provided for @purchaseWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Your payment is still pending. Premium unlocks once Google Play confirms it.'**
+  String get purchaseWaiting;
+
   /// No description provided for @purchasePending.
   ///
   /// In en, this message translates to:
@@ -1217,7 +1308,7 @@ abstract class AppLocalizations {
   /// No description provided for @exportFailed.
   ///
   /// In en, this message translates to:
-  /// **'Could not create the report'**
+  /// **'Could not export the file'**
   String get exportFailed;
 
   /// No description provided for @exportPdf.
@@ -1574,6 +1665,30 @@ abstract class AppLocalizations {
   /// **'Wrong PIN, try again'**
   String get pinWrong;
 
+  /// No description provided for @pinTooManyAttempts.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many wrong attempts. Try again in {time}.'**
+  String pinTooManyAttempts(String time);
+
+  /// No description provided for @pinUseBiometric.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock with biometrics'**
+  String get pinUseBiometric;
+
+  /// No description provided for @pinDeleteDigit.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete last digit'**
+  String get pinDeleteDigit;
+
+  /// No description provided for @pinDigitsEntered.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} of {total} digits entered'**
+  String pinDigitsEntered(int count, int total);
+
   /// No description provided for @pinMismatch.
   ///
   /// In en, this message translates to:
@@ -1609,6 +1724,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Retry'**
   String get retry;
+
+  /// No description provided for @discardChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard changes?'**
+  String get discardChanges;
+
+  /// No description provided for @editPartner.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit partner'**
+  String get editPartner;
+
+  /// No description provided for @loadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load your data. Please try again.'**
+  String get loadFailed;
 
   /// No description provided for @genericError.
   ///

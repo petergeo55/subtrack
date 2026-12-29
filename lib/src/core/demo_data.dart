@@ -80,12 +80,7 @@ Future<void> seedDemoData(SubscriptionRepository repo) async {
   ];
 
   for (final d in demos) {
-    final id = await repo.add(d);
-    // A believable price history for the details chart.
-    if (d.name == 'Netflix') {
-      await repo.update(d.copyWith(id: id, priceMinor: 1549));
-      await repo.update(d.copyWith(id: id, priceMinor: 1599));
-    }
+    await repo.add(d);
   }
 
   // Showcase the trial tracker: charge lands in 5 days, costs nothing yet.
@@ -112,6 +107,23 @@ Future<void> seedDemoData(SubscriptionRepository repo) async {
       const BillingCycle.monthly(),
       now,
     ).copyWith(status: SubStatus.archived, statusChangedAt: daysAgo(95)),
+  );
+
+  // A believable price history for the details chart.
+  final subs = await repo.getAll();
+  final netflix = subs.firstWhere((s) => s.name == 'Netflix').id;
+  await repo.replaceAll(
+    subs: subs,
+    changes: [
+      for (final (days, from, to) in [(240, 1299, 1399), (110, 1399, 1599)])
+        PriceChange(
+          subscriptionId: netflix,
+          oldPriceMinor: from,
+          newPriceMinor: to,
+          changedAt: daysAgo(days),
+        ),
+    ],
+    renewals: const [],
   );
 }
 

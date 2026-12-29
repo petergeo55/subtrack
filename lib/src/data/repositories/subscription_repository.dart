@@ -11,6 +11,16 @@ class SubscriptionRepository {
 
   final AppDatabase _db;
 
+  // Drift stores seconds. Tag new civil days with second 1 so old local
+  // midnights remain readable without guessing their original time zone.
+  static DateTime _key(DateTime d) =>
+      DateTime.utc(d.year, d.month, d.day, 0, 0, 1);
+  static DateTime _legacy(DateTime d) => DateTime(d.year, d.month, d.day);
+  static DateTime _civil(DateTime stored) {
+    final utc = stored.toUtc();
+    return _legacy(utc == _key(utc) ? utc : stored);
+  }
+
   // ------------------------------------------------------------- streams --
 
   Stream<List<domain.Subscription>> watchAll() {
@@ -24,10 +34,15 @@ class SubscriptionRepository {
     return q.watchSingleOrNull().map((r) => r == null ? null : _toDomain(r));
   }
 
-  Stream<List<domain.PriceChange>> watchPriceChanges(int subscriptionId) {
+  Stream<List<domain.PriceChange>> watchPriceChanges([int? subscriptionId]) {
     final q = _db.select(_db.priceChanges)
-      ..where((t) => t.subscriptionId.equals(subscriptionId))
-      ..orderBy([(t) => OrderingTerm.asc(t.changedAt)]);
+      ..orderBy([
+        (t) => OrderingTerm.asc(t.changedAt),
+        (t) => OrderingTerm.asc(t.id),
+      ]);
+    if (subscriptionId != null) {
+      q.where((t) => t.subscriptionId.equals(subscriptionId));
+    }
     return q.watch().map(
       (rows) => rows
           .map(
@@ -113,9 +128,7 @@ class SubscriptionRepository {
 
   /// Inserts and returns the new id.
   Future<int> add(domain.Subscription sub) {
-    return _db
-        .into(_db.subscriptions)
-        .insert(_toCompanion(sub, includeId: false));
+    return _db.into(_db.subscriptions).insert(_toCompanion(sub));
   }
 
   /// Updates the row; when the price changed, appends to the price log.
@@ -124,8 +137,9 @@ class SubscriptionRepository {
       final old = await (_db.select(
         _db.subscriptions,
       )..where((t) => t.id.equals(sub.id))).getSingleOrNull();
-      await (_db.update(_db.subscriptions)..where((t) => t.id.equals(sub.id)))
-          .write(_toCompanion(sub, includeId: false));
+      await (_db.update(
+        _db.subscriptions,
+      )..where((t) => t.id.equals(sub.id))).write(_toCompanion(sub));
       if (old != null && old.priceMinor != sub.priceMinor) {
         await _db
             .into(_db.priceChanges)
@@ -159,18 +173,46 @@ class SubscriptionRepository {
   }
 
   Future<void> recordRenewal(domain.RenewalRecord record) {
+    return _db.transaction(() async {
+      await (_db.delete(_db.renewalRecords)..where(
+            (t) =>
+                t.subscriptionId.equals(record.subscriptionId) &
+                t.dueDate.equals(_legacy(record.dueDate)),
+          ))
+          .go();
+      await _writeRenewal(record.subscriptionId, record);
+    });
+  }
+
+  Future<void> _writeRenewal(int subscriptionId, domain.RenewalRecord record) {
+    final due = record.dueDate;
+    final row = RenewalRecordsCompanion.insert(
+      subscriptionId: subscriptionId,
+      dueDate: _key(due),
+      outcome: record.outcome,
+      amountMinor: record.amountMinor,
+      currencyCode: record.currencyCode,
+      recordedAt: record.recordedAt,
+    );
+    final table = _db.renewalRecords;
     return _db
-        .into(_db.renewalRecords)
+        .into(table)
         .insert(
-          RenewalRecordsCompanion.insert(
-            subscriptionId: record.subscriptionId,
-            dueDate: record.dueDate,
-            outcome: record.outcome,
-            amountMinor: record.amountMinor,
-            currencyCode: record.currencyCode,
-            recordedAt: record.recordedAt,
+          row,
+          onConflict: DoUpdate(
+            (_) => row,
+            target: [table.subscriptionId, table.dueDate],
           ),
         );
+  }
+
+  Future<void> removeRenewal(int subscriptionId, DateTime due) {
+    return (_db.delete(_db.renewalRecords)..where(
+          (t) =>
+              t.subscriptionId.equals(subscriptionId) &
+              t.dueDate.isIn([_legacy(due), _key(due)]),
+        ))
+        .go();
   }
 
   // ------------------------------------------------------------- partners --
@@ -188,6 +230,12 @@ class SubscriptionRepository {
         );
   }
 
+  Future<void> updatePartner(int id, String name, int shareMinor) {
+    return (_db.update(_db.partners)..where((t) => t.id.equals(id))).write(
+      PartnersCompanion(name: Value(name), shareMinor: Value(shareMinor)),
+    );
+  }
+
   /// Payments cascade with the partner row.
   Future<void> deletePartner(int id) {
     return (_db.delete(_db.partners)..where((t) => t.id.equals(id))).go();
@@ -197,20 +245,32 @@ class SubscriptionRepository {
   /// period whose renewal falls on [periodDue] (normalized to date-only so
   /// equality is stable).
   Future<void> setPartnerPaid(int partnerId, DateTime periodDue, bool paid) {
-    final day = DateTime(periodDue.year, periodDue.month, periodDue.day);
+    final day = _key(periodDue);
     if (paid) {
-      return _db
-          .into(_db.partnerPayments)
-          .insert(
-            PartnerPaymentsCompanion.insert(
-              partnerId: partnerId,
-              periodDue: day,
-              paidAt: DateTime.now(),
-            ),
-          );
+      return _db.transaction(() async {
+        final matching = _db.select(_db.partnerPayments)
+          ..where(
+            (t) =>
+                t.partnerId.equals(partnerId) &
+                t.periodDue.isIn([day, _legacy(periodDue)]),
+          )
+          ..limit(1);
+        if (await matching.getSingleOrNull() != null) return;
+        await _db
+            .into(_db.partnerPayments)
+            .insert(
+              PartnerPaymentsCompanion.insert(
+                partnerId: partnerId,
+                periodDue: day,
+                paidAt: DateTime.now(),
+              ),
+            );
+      });
     }
     return (_db.delete(_db.partnerPayments)..where(
-          (t) => t.partnerId.equals(partnerId) & t.periodDue.equals(day),
+          (t) =>
+              t.partnerId.equals(partnerId) &
+              t.periodDue.isIn([day, _legacy(periodDue)]),
         ))
         .go();
   }
@@ -235,6 +295,8 @@ class SubscriptionRepository {
         );
   }
 
+  Future<void> clearFxRates() => _db.delete(_db.fxRates).go();
+
   Future<void> deleteFxRate(String currencyCode) {
     return (_db.delete(
       _db.fxRates,
@@ -251,20 +313,23 @@ class SubscriptionRepository {
     required List<domain.RenewalRecord> renewals,
     List<domain.Partner> partners = const [],
     List<domain.PartnerPayment> partnerPayments = const [],
+    bool clearRates = false,
   }) async {
     await _db.transaction(() async {
+      if (clearRates) await clearFxRates();
       await _db.delete(_db.partnerPayments).go();
       await _db.delete(_db.partners).go();
       await _db.delete(_db.renewalRecords).go();
       await _db.delete(_db.priceChanges).go();
       await _db.delete(_db.subscriptions).go();
 
-      // Preserve original ids so price/renewal references stay valid.
+      // Remap original ids so price/renewal references stay valid.
       final idMap = <int, int>{};
       for (final s in subs) {
-        final newId = await _db
-            .into(_db.subscriptions)
-            .insert(_toCompanion(s, includeId: false));
+        if (idMap.containsKey(s.id)) {
+          throw const FormatException('Duplicate subscription id in backup.');
+        }
+        final newId = await _db.into(_db.subscriptions).insert(_toCompanion(s));
         idMap[s.id] = newId;
       }
       for (final p in changes) {
@@ -284,18 +349,7 @@ class SubscriptionRepository {
       for (final r in renewals) {
         final mapped = idMap[r.subscriptionId];
         if (mapped == null) continue;
-        await _db
-            .into(_db.renewalRecords)
-            .insert(
-              RenewalRecordsCompanion.insert(
-                subscriptionId: mapped,
-                dueDate: r.dueDate,
-                outcome: r.outcome,
-                amountMinor: r.amountMinor,
-                currencyCode: r.currencyCode,
-                recordedAt: r.recordedAt,
-              ),
-            );
+        await _writeRenewal(mapped, r);
       }
 
       // Partners get fresh ids too; payments follow through a second map.
@@ -303,6 +357,9 @@ class SubscriptionRepository {
       for (final p in partners) {
         final mappedSub = idMap[p.subscriptionId];
         if (mappedSub == null) continue;
+        if (partnerIdMap.containsKey(p.id)) {
+          throw const FormatException('Duplicate partner id in backup.');
+        }
         final newId = await _db
             .into(_db.partners)
             .insert(
@@ -323,7 +380,7 @@ class SubscriptionRepository {
             .insert(
               PartnerPaymentsCompanion.insert(
                 partnerId: mapped,
-                periodDue: pay.periodDue,
+                periodDue: _key(pay.periodDue),
                 paidAt: pay.paidAt,
               ),
             );
@@ -341,7 +398,7 @@ class SubscriptionRepository {
       priceMinor: row.priceMinor,
       currencyCode: row.currencyCode,
       cycle: BillingCycle.decode(row.cycle),
-      firstBillingDate: row.firstBillingDate,
+      firstBillingDate: _civil(row.firstBillingDate),
       status: row.status,
       paymentMethod: row.paymentMethod,
       notes: row.notes,
@@ -363,7 +420,7 @@ class SubscriptionRepository {
   domain.RenewalRecord _renewalToDomain(RenewalRecordRow r) {
     return domain.RenewalRecord(
       subscriptionId: r.subscriptionId,
-      dueDate: r.dueDate,
+      dueDate: _civil(r.dueDate),
       outcome: r.outcome,
       amountMinor: r.amountMinor,
       currencyCode: r.currencyCode,
@@ -384,23 +441,19 @@ class SubscriptionRepository {
   domain.PartnerPayment _paymentToDomain(PartnerPaymentRow r) {
     return domain.PartnerPayment(
       partnerId: r.partnerId,
-      periodDue: r.periodDue,
+      periodDue: _civil(r.periodDue),
       paidAt: r.paidAt,
     );
   }
 
-  SubscriptionsCompanion _toCompanion(
-    domain.Subscription s, {
-    required bool includeId,
-  }) {
+  SubscriptionsCompanion _toCompanion(domain.Subscription s) {
     return SubscriptionsCompanion(
-      id: includeId ? Value(s.id) : const Value.absent(),
       name: Value(s.name),
       category: Value(s.category),
       priceMinor: Value(s.priceMinor),
       currencyCode: Value(s.currencyCode.toUpperCase()),
       cycle: Value(s.cycle.encode()),
-      firstBillingDate: Value(s.firstBillingDate),
+      firstBillingDate: Value(_key(s.firstBillingDate)),
       status: Value(s.status),
       paymentMethod: Value(s.paymentMethod),
       notes: Value(s.notes),

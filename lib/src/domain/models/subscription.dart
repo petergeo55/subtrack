@@ -84,7 +84,7 @@ class Subscription {
   /// Whether the trial period is still running at [now].
   bool inTrial(DateTime now) => isTrial && firstBillingDate.isAfter(now);
 
-  /// Days before renewal to remind (subset of {1,3,7}).
+  /// Days before renewal to remind (1 through 30).
   final List<int> remindDaysBefore;
   final bool remindSameDay;
   final bool remindersEnabled;

@@ -17,7 +17,7 @@ That single answer completes the questionnaire. The resulting store listing badg
 | Concern | Why it does not count as collection |
 |---|---|
 | Subscriptions the user types in | Stored on-device only (drift/SQLite). Data that never leaves the device is **not** "collected" per Google's definition. |
-| JSON/CSV backup files | Written by the user, to a user-picked location, via the system file picker (SAF). User-initiated export is not collection. |
+| JSON backup and CSV/PDF reports | Shared by the user through the Android share sheet. The file picker handles JSON import. User-initiated export is not collection. |
 | Local notifications | Scheduled and shown entirely on-device. |
 | Premium purchase | Processed by **Google Play Billing**. Per Google's guidance, data collected by Google Play's billing system is Google's responsibility and is **not** declared by the app developer. |
 | Crash data | The app includes no crash-reporting SDK. (Google Play's own "Android vitals" are collected by Play itself, not the app — not declared.) |

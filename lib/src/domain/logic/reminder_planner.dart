@@ -17,22 +17,30 @@ class PlannedReminder {
   /// 0 = same-day reminder.
   final int daysBefore;
 
-  /// Deterministic 31-bit notification id: unique per (subscription, offset).
-  /// daysBefore is 0..[ReminderPlanner.maxOffsetDays] → one slot each.
-  /// Safe to reshape between app versions: rescheduleAll() cancels
-  /// everything before scheduling.
+  /// Only reminders for the first charge should mention the trial ending.
+  bool isTrialCharge(Subscription sub) =>
+      sub.isTrial &&
+      renewalDate.year == sub.firstBillingDate.year &&
+      renewalDate.month == sub.firstBillingDate.month &&
+      renewalDate.day == sub.firstBillingDate.day;
+
+  /// The low 10 bits distinguish renewals within the one-year window, so
+  /// the same offset on the next renewal won't replace an unread reminder.
   int get notificationId {
     final slot = daysBefore.clamp(0, ReminderPlanner.maxOffsetDays);
-    return (subscriptionId * (ReminderPlanner.maxOffsetDays + 1) + slot) &
-        0x7fffffff;
+    final date = DateTime.utc(
+      renewalDate.year,
+      renewalDate.month,
+      renewalDate.day,
+    );
+    final epochDay = date.millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+    final key = subscriptionId * (ReminderPlanner.maxOffsetDays + 1) + slot;
+    return (key * 1024 + epochDay % 1024) & 0x7fffffff;
   }
 }
 
-/// Computes which local notifications should exist for a subscription.
-///
-/// Pure logic — actual scheduling happens in NotificationService. Because we
-/// re-plan on every app launch (and after reboot), we only ever need the
-/// reminders for the *next* renewal of each subscription.
+/// Plans future notifications for renewals from today up to, but excluding,
+/// the same date next year. NotificationService schedules them in time order.
 class ReminderPlanner {
   const ReminderPlanner._();
 
@@ -50,25 +58,33 @@ class ReminderPlanner {
       return const [];
     }
 
-    final renewal = RenewalCalculator.nextRenewal(
-      sub.firstBillingDate,
-      sub.cycle,
-      after: now,
-    );
-
     final offsets = <int>{
       ...sub.remindDaysBefore.where((d) => d >= 1 && d <= maxOffsetDays),
       if (sub.remindSameDay) 0,
     };
+    if (offsets.isEmpty) return const [];
 
+    final fireHour = hour.clamp(0, 23);
+    final end = DateTime(now.year + 1, now.month, now.day);
     final out = <PlannedReminder>[];
-    for (final daysBefore in offsets) {
-      final day = renewal.subtract(Duration(days: daysBefore));
-      final fireAt = DateTime(day.year, day.month, day.day, hour.clamp(0, 23));
-      // Skip offsets that land in the past (e.g. renewal is tomorrow but the
-      // 7-day mark already passed) — and same-day reminders whose 09:00
-      // already went by.
-      if (fireAt.isAfter(now)) {
+    // nextRenewal is exclusive. Start yesterday to include today, then
+    // advance only the reference date, keeping the original billing anchor.
+    var after = DateTime(now.year, now.month, now.day - 1);
+    while (true) {
+      final renewal = RenewalCalculator.nextRenewal(
+        sub.firstBillingDate,
+        sub.cycle,
+        after: after,
+      );
+      if (!renewal.isBefore(end)) break;
+      for (final daysBefore in offsets) {
+        final fireAt = DateTime(
+          renewal.year,
+          renewal.month,
+          renewal.day - daysBefore,
+          fireHour,
+        );
+        if (!fireAt.isAfter(now)) continue;
         out.add(
           PlannedReminder(
             subscriptionId: sub.id,
@@ -78,6 +94,7 @@ class ReminderPlanner {
           ),
         );
       }
+      after = renewal;
     }
     out.sort((a, b) => a.fireAt.compareTo(b.fireAt));
     return out;
