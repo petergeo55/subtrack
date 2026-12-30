@@ -69,7 +69,7 @@ flutter run --release --dart-define=DEMO_DATA=true # demo data for screenshots
 
 ```powershell
 flutter analyze   # clean
-flutter test      # 347 tests: cycle math, renewals, reminders, migrations,
+flutter test      # 382 tests: cycle math, renewals, reminders, migrations,
                   # backup safety, app lock, Arabic layout, large text
 ```
 
