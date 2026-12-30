@@ -277,13 +277,20 @@ class _BudgetCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
 
-    final ratio = budgetMinor == 0 ? 0.0 : spentMinor / budgetMinor;
-    final over = spentMinor > budgetMinor;
+    // A converted total can carry a fraction that never shows on screen.
+    final spent = spentMinor.round();
+    final ratio = budgetMinor == 0 ? 0.0 : spent / budgetMinor;
+    final over = spent > budgetMinor;
     final near = !over && ratio >= 0.8;
     final barColor = over
         ? scheme.error
-        : (near ? colors.warning : colors.success);
-    final remaining = (budgetMinor - spentMinor).abs();
+        : switch ((near, scheme.brightness)) {
+            (true, Brightness.light) => colors.onWarningContainer,
+            (false, Brightness.light) => colors.onSuccessContainer,
+            (true, Brightness.dark) => colors.warning,
+            (false, Brightness.dark) => colors.success,
+          };
+    final remaining = (budgetMinor - spent).abs();
 
     return Card(
       child: Padding(
@@ -303,7 +310,7 @@ class _BudgetCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        over
+                        over || near
                             ? Icons.warning_amber_rounded
                             : Icons.account_balance_wallet_outlined,
                         size: 20,
@@ -319,7 +326,8 @@ class _BudgetCard extends StatelessWidget {
                     ],
                   ),
                   Text(
-                    '${Money.format(spentMinor, currency)} / ${Money.format(budgetMinor, currency)}',
+                    // Isolated so a Latin code like EGP cannot merge the two amounts.
+                    '\u2068${Money.format(spentMinor, currency)}\u2069 / \u2068${Money.format(budgetMinor, currency)}\u2069',
                     style: text.bodyMedium
                         ?.copyWith(color: scheme.onSurfaceVariant)
                         .merge(Money.tabular),
@@ -332,6 +340,7 @@ class _BudgetCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(6),
               child: LinearProgressIndicator(
                 value: ratio.clamp(0.0, 1.0),
+                semanticsLabel: l10n.monthlyBudget,
                 minHeight: 8,
                 backgroundColor: scheme.surfaceContainerHighest,
                 color: barColor,
@@ -518,11 +527,14 @@ class _RenewalCard extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(
-                      Money.format(sub.priceMinor, sub.currencyCode),
-                      style: Theme.of(
-                        context,
-                      ).textTheme.titleLarge?.merge(Money.tabular),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        Money.format(sub.priceMinor, sub.currencyCode),
+                        style: Theme.of(
+                          context,
+                        ).textTheme.titleLarge?.merge(Money.tabular),
+                      ),
                     ),
                     ConvertedHint(sub: sub),
                   ],

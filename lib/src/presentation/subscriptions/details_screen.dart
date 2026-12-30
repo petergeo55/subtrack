@@ -408,14 +408,39 @@ class _PartnersCard extends ConsumerWidget {
                   onLongPress: () => _confirmRemove(context, ref, p),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
+                      final stacked =
+                          constraints.maxWidth < 300 ||
+                          MediaQuery.textScalerOf(context).scale(14) > 18;
+                      final statusText = isPaid(p)
+                          ? l10n.paidLabel
+                          : l10n.partnerNotPaid;
+                      final menu = PopupMenuButton<bool>(
+                        tooltip: l10n.partnerOptions(p.name),
+                        icon: const Icon(Icons.more_vert),
+                        onSelected: (edit) => edit
+                            ? _editPartner(context, ref, p)
+                            : _confirmRemove(context, ref, p),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: true,
+                            child: Text(l10n.editPartner),
+                          ),
+                          PopupMenuItem(
+                            value: false,
+                            child: Text(l10n.removePartner),
+                          ),
+                        ],
+                      );
                       final identity = Row(
                         children: [
-                          CircleAvatar(
-                            radius: 18,
-                            backgroundColor: scheme.surfaceContainerHigh,
-                            child: Text(
-                              p.name.characters.first.toUpperCase(),
-                              style: Theme.of(context).textTheme.titleSmall,
+                          ExcludeSemantics(
+                            child: CircleAvatar(
+                              radius: 18,
+                              backgroundColor: scheme.surfaceContainerHigh,
+                              child: Text(
+                                p.name.characters.first.toUpperCase(),
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -425,6 +450,8 @@ class _PartnersCard extends ConsumerWidget {
                               children: [
                                 Text(
                                   p.name,
+                                  textDirection: nameDirection(p.name),
+                                  textAlign: startAlign(context),
                                   style: Theme.of(context).textTheme.titleSmall,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -439,27 +466,13 @@ class _PartnersCard extends ConsumerWidget {
                               ],
                             ),
                           ),
-                          PopupMenuButton<bool>(
-                            icon: const Icon(Icons.more_vert),
-                            onSelected: (edit) => edit
-                                ? _editPartner(context, ref, p)
-                                : _confirmRemove(context, ref, p),
-                            itemBuilder: (_) => [
-                              PopupMenuItem(
-                                value: true,
-                                child: Text(l10n.editPartner),
-                              ),
-                              PopupMenuItem(
-                                value: false,
-                                child: Text(l10n.removePartner),
-                              ),
-                            ],
-                          ),
+                          if (stacked) menu,
                         ],
                       );
                       final status = FilterChip(
                         label: Text(
-                          isPaid(p) ? l10n.paidLabel : l10n.partnerNotPaid,
+                          statusText,
+                          semanticsLabel: l10n.partnerStatus(p.name, statusText),
                         ),
                         selected: isPaid(p),
                         labelStyle: TextStyle(
@@ -472,8 +485,7 @@ class _PartnersCard extends ConsumerWidget {
                               .setPartnerPaid(p.id, due, v);
                         },
                       );
-                      if (constraints.maxWidth < 300 ||
-                          MediaQuery.textScalerOf(context).scale(14) > 18) {
+                      if (stacked) {
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [identity, status],
@@ -483,6 +495,7 @@ class _PartnersCard extends ConsumerWidget {
                         children: [
                           Expanded(child: identity),
                           status,
+                          menu,
                         ],
                       );
                     },
@@ -563,11 +576,13 @@ class _PartnerDialog extends StatefulWidget {
   State<_PartnerDialog> createState() => _PartnerDialogState();
 }
 
+enum _PartnerError { missingName, longName, invalidAmount }
+
 class _PartnerDialogState extends State<_PartnerDialog> {
   final _name = TextEditingController();
   final _amount = TextEditingController();
   final _nameFocus = FocusNode();
-  String? _error;
+  _PartnerError? _error;
 
   @override
   void initState() {
@@ -591,22 +606,21 @@ class _PartnerDialogState extends State<_PartnerDialog> {
   }
 
   void _submit() {
-    final l10n = context.l10n;
     final name = _name.text.trim();
     final major = double.tryParse(normalizeDigits(_amount.text).trim());
-    if (name.isEmpty) {
-      setState(() => _error = l10n.partnerNameRequired);
-      return;
-    }
-    if (name.length > 60) {
-      setState(() => _error = l10n.textTooLong(60));
+    if (name.isEmpty || name.length > 60) {
+      setState(() {
+        _error = name.isEmpty
+            ? _PartnerError.missingName
+            : _PartnerError.longName;
+      });
       return;
     }
     if (major == null ||
         !major.isFinite ||
         major < 0.01 ||
         major * 100 > BackupCodec.maxPriceMinor) {
-      setState(() => _error = l10n.amountInvalid);
+      setState(() => _error = _PartnerError.invalidAmount);
       return;
     }
     Navigator.of(context).pop((name: name, shareMinor: (major * 100).round()));
@@ -623,11 +637,21 @@ class _PartnerDialogState extends State<_PartnerDialog> {
         children: [
           TextField(
             controller: _name,
+            textDirection: _name.text.isEmpty
+                ? null
+                : nameDirection(_name.text),
+            textAlign: startAlign(context),
+            onChanged: (_) => setState(() {}),
             focusNode: _nameFocus,
             maxLength: 60,
             textInputAction: TextInputAction.next,
             decoration: InputDecoration(
               labelText: l10n.partnerName,
+              errorText: switch (_error) {
+                _PartnerError.missingName => l10n.partnerNameRequired,
+                _PartnerError.longName => l10n.textTooLong(60),
+                _ => null,
+              },
               counterText: '',
             ),
           ),
@@ -640,7 +664,9 @@ class _PartnerDialogState extends State<_PartnerDialog> {
             decoration: InputDecoration(
               labelText: l10n.partnerShare,
               prefixText: '${widget.currencyCode} ',
-              errorText: _error,
+              errorText: _error == _PartnerError.invalidAmount
+                  ? l10n.amountInvalid
+                  : null,
             ),
           ),
         ],
@@ -885,6 +911,10 @@ class _Actions extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         FilledButton.tonalIcon(
+          // The dark filled-button theme would otherwise repaint tonal too.
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+          ),
           onPressed: () => AddEditScreen.push(context, existing: sub),
           icon: const Icon(Icons.edit_outlined, size: 20),
           label: Text(l10n.editAction),

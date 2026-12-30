@@ -233,6 +233,10 @@
   "@partnerOwesYou": { "placeholders": { "amount": { "type": "String" } } },
   "partnerUnpaidCount": "{count, plural, =1{1 unpaid share} other{{count} unpaid shares}}",
   "@partnerUnpaidCount": { "placeholders": { "count": { "type": "int" } } },
+  "partnerOptions": "Options for {name}",
+  "@partnerOptions": { "placeholders": { "name": { "type": "String" } } },
+  "partnerStatus": "{name}: {status}",
+  "@partnerStatus": { "placeholders": { "name": { "type": "String" }, "status": { "type": "String" } } },
   "removePartner": "Remove partner",
   "totalPaidSoFar": "Total paid so far",
 

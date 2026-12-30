@@ -197,6 +197,9 @@ class AppTheme {
     final text = _textTheme(c);
     final isDark = c.brightness == Brightness.dark;
 
+    // Bare text needs a brighter indigo on navy than white-on-indigo buttons.
+    final actionText = isDark ? c.secondary : c.primary;
+
     return ThemeData(
       useMaterial3: true,
       colorScheme: c,
@@ -236,6 +239,7 @@ class AppTheme {
       // Primary buttons: filled indigo, 48px height, 12px radius.
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          backgroundColor: isDark ? c.primaryContainer : null,
           minimumSize: const Size(64, 48),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -254,6 +258,7 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          foregroundColor: actionText,
           minimumSize: const Size(64, 48),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -264,6 +269,7 @@ class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
+          foregroundColor: actionText,
           minimumSize: const Size(48, 48),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -280,11 +286,16 @@ class AppTheme {
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: c.outlineVariant),
+          // Dark outline alone is under 3:1 on sheets and dialogs.
+          borderSide: BorderSide(
+            color: isDark
+                ? Color.lerp(c.outline, c.onSurfaceVariant, 0.25)!
+                : c.outlineVariant,
+          ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: c.primary, width: 2),
+          borderSide: BorderSide(color: actionText, width: 2),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -294,10 +305,11 @@ class AppTheme {
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: c.error, width: 2),
         ),
+        errorMaxLines: 2,
         labelStyle: text.bodyMedium?.copyWith(color: c.onSurfaceVariant),
-        floatingLabelStyle: text.labelMedium?.copyWith(color: c.primary),
+        floatingLabelStyle: text.bodyMedium?.copyWith(color: actionText),
         hintStyle: text.bodyLarge?.copyWith(
-          color: c.onSurfaceVariant.withValues(alpha: 0.6),
+          color: c.onSurfaceVariant.withValues(alpha: isDark ? 0.7 : 0.6),
         ),
         filled: false,
         contentPadding: const EdgeInsets.symmetric(
@@ -325,7 +337,7 @@ class AppTheme {
           (states) => text.labelMedium!.copyWith(
             letterSpacing: 0,
             color: states.contains(WidgetState.selected)
-                ? c.primary
+                ? actionText
                 : c.onSurfaceVariant,
           ),
         ),
@@ -385,7 +397,10 @@ class AppTheme {
 
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? Colors.white : c.outline,
+          (s) => s.contains(WidgetState.selected)
+              ? Colors.white
+              // Outline is too faint for a disabled thumb on navy.
+              : (isDark ? c.onSurfaceVariant : c.outline),
         ),
         trackColor: WidgetStateProperty.resolveWith(
           (s) => s.contains(WidgetState.selected)

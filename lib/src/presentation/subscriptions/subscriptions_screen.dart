@@ -261,13 +261,13 @@ class _SubscriptionCard extends ConsumerWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(24),
         onTap: () => DetailsScreen.push(context, sub.id, heroTag: heroTag),
-        child: Opacity(
-          opacity: dimmed ? 0.6 : 1,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Hero(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Opacity(
+                opacity: dimmed ? 0.6 : 1,
+                child: Hero(
                   tag: heroTag,
                   child: ServiceAvatar(
                     name: sub.name,
@@ -277,56 +277,59 @@ class _SubscriptionCard extends ConsumerWidget {
                     imagePath: sub.imagePath,
                   ),
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        sub.name,
-                        textDirection: nameDirection(sub.name),
-                        style: Theme.of(context).textTheme.titleMedium,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      sub.name,
+                      textDirection: nameDirection(sub.name),
+                      style: Theme.of(context).textTheme.titleMedium,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      dimmed
+                          ? sub.status.label(l10n)
+                          : l10n.nextOn(formatShortDate(context, next)),
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        dimmed
-                            ? sub.status.label(l10n)
-                            : l10n.nextOn(formatShortDate(context, next)),
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                RowEnd(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
+              ),
+              const SizedBox(width: 8),
+              RowEnd(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
                         Money.format(sub.priceMinor, sub.currencyCode),
                         style: Theme.of(
                           context,
                         ).textTheme.titleLarge?.merge(Money.tabular),
                       ),
-                      ConvertedHint(sub: sub),
-                      const SizedBox(height: 4),
-                      if (sub.inTrial(now))
-                        StatusChip(
-                          label: l10n.trialBadge,
-                          background: context.appColors.warningContainer,
-                          foreground: context.appColors.onWarningContainer,
-                        )
-                      else
-                        StatusChip(label: sub.cycle.label(l10n)),
-                    ],
-                  ),
+                    ),
+                    ConvertedHint(sub: sub),
+                    const SizedBox(height: 4),
+                    if (sub.status == SubStatus.active && sub.inTrial(now))
+                      StatusChip(
+                        label: l10n.trialBadge,
+                        background: context.appColors.warningContainer,
+                        foreground: context.appColors.onWarningContainer,
+                      )
+                    else
+                      StatusChip(label: sub.cycle.label(l10n)),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

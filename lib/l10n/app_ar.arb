@@ -48,7 +48,7 @@
   "cycleQuarterly": "ربع سنوي",
   "cycleYearly": "سنوي",
   "cycleCustom": "مخصص",
-  "cycleEveryNDays": "كل {days} يوم",
+  "cycleEveryNDays": "{days, plural, =1{كل يوم} =2{كل يومين} few{كل {days} أيام} many{كل {days} يوماً} other{كل {days} يوم}}",
   "perMonth": "/ شهرياً",
   "perYear": "/ سنوياً",
 
@@ -197,7 +197,7 @@
   "purchaseFailed": "عملية الشراء لم تتم. حاول مرة أخرى.",
   "restoreNothing": "لا توجد مشتريات سابقة على حساب Google هذا.",
   "restoreFailed": "تعذّر الاتصال بـ Google Play. حاول لاحقًا.",
-  "purchaseWaiting": "الدفع لا يزال معلّقًا. سيتم تفعيل Premium عندما يؤكده Google Play.",
+  "purchaseWaiting": "الدفع لا يزال معلّقًا. سيتم تفعيل بريميوم عندما يؤكده Google Play.",
   "purchasePending": "الشراء قيد المعالجة...",
   "storeUnavailable": "Google Play غير متاح على هذا الجهاز",
   "premiumLocked": "ميزة بريميوم",
@@ -213,6 +213,8 @@
   "@partnerOwesYou": { "placeholders": { "amount": { "type": "String" } } },
   "partnerUnpaidCount": "{count, plural, =1{حصة واحدة غير مدفوعة} =2{حصتان غير مدفوعتين} few{{count} حصص غير مدفوعة} other{{count} حصة غير مدفوعة}}",
   "@partnerUnpaidCount": { "placeholders": { "count": { "type": "int" } } },
+  "partnerOptions": "خيارات \u2068{name}\u2069",
+  "partnerStatus": "\u2068{name}\u2069: {status}",
   "removePartner": "إزالة الشريك",
   "totalPaidSoFar": "إجمالي ما دفعته",
 

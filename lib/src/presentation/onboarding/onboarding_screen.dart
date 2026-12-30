@@ -86,7 +86,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             const SizedBox(height: 40),
                             Text(
                               title,
-                              style: Theme.of(context).textTheme.headlineLarge,
+                              // 30 keeps "All subscriptions." on one line at 360 dp.
+                              style: Theme.of(context).textTheme.headlineLarge
+                                  ?.copyWith(fontSize: 30),
                             ),
                             const SizedBox(height: 16),
                             Text(
@@ -106,19 +108,29 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
               child: Row(
                 children: [
-                  for (var i = 0; i < pages.length; i++)
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      margin: const EdgeInsetsDirectional.only(end: 6),
-                      width: i == _page ? 24 : 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: i == _page
-                            ? scheme.primary
-                            : scheme.outlineVariant,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
+                  Semantics(
+                    liveRegion: true,
+                    label: MaterialLocalizations.of(
+                      context,
+                    ).tabLabel(tabIndex: _page + 1, tabCount: pages.length),
+                    child: Row(
+                      children: [
+                      for (var i = 0; i < pages.length; i++)
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          margin: const EdgeInsetsDirectional.only(end: 6),
+                          width: i == _page ? 24 : 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: i == _page
+                                ? scheme.primary
+                                : scheme.outline,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
                   Expanded(
                     child: Align(
                       alignment: AlignmentDirectional.centerEnd,

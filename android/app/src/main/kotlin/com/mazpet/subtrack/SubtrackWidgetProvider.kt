@@ -41,6 +41,12 @@ class SubtrackWidgetProvider : HomeWidgetProvider() {
                     R.id.widget_total,
                     snapshot?.optString("total", "—") ?: "—",
                 )
+                // A bare dash says nothing to a screen reader.
+                setContentDescription(
+                    R.id.widget_total,
+                    if (snapshot?.has("total") == true) null
+                    else context.getString(R.string.widget_hidden),
+                )
                 setTextViewText(
                     R.id.widget_next,
                     next.orEmpty(),

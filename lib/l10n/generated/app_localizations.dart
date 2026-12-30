@@ -1293,6 +1293,18 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 unpaid share} other{{count} unpaid shares}}'**
   String partnerUnpaidCount(int count);
 
+  /// No description provided for @partnerOptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Options for {name}'**
+  String partnerOptions(String name);
+
+  /// No description provided for @partnerStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}: {status}'**
+  String partnerStatus(String name, String status);
+
   /// No description provided for @removePartner.
   ///
   /// In en, this message translates to:

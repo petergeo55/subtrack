@@ -24,6 +24,9 @@ class WidgetSync {
     AppLocalizations l10n,
   ) {
     final lines = <String, String>{};
+    // The launcher can use a different locale. Keep the row aligned to
+    // the app language even when the name starts in the other direction.
+    final start = l10n.localeName == 'ar' ? '\u200f' : '\u200e';
     final formatter = DateFormat.MMMd(l10n.localeName);
     var after = DateTime(today.year, today.month, today.day - 1);
     final active = subs.where((s) => s.status == SubStatus.active);
@@ -43,7 +46,8 @@ class WidgetSync {
       }
       if (first == null || next == null) break;
       lines[next.toIso8601String().split('T').first] =
-          '${first.name} · ${l10n.nextOn(formatter.format(next))}';
+          // Date first: a long name must not cut it off.
+          '$start${l10n.nextOn(formatter.format(next))} · \u2068${first.name}\u2069';
       after = next;
     }
     return lines;

@@ -58,7 +58,11 @@ class ReminderChips extends StatelessWidget {
           onSelected: (sel) => onChanged(days, sel),
         ),
         ActionChip(
-          avatar: Icon(premium ? Icons.add : Icons.lock_outline, size: 18),
+          avatar: Icon(
+            premium ? Icons.add : Icons.lock_outline,
+            size: 18,
+            semanticLabel: premium ? null : l10n.premiumLocked,
+          ),
           label: Text(l10n.customReminderCta),
           onPressed: () async {
             if (!premium) {

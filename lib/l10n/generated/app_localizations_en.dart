@@ -694,6 +694,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String partnerOptions(String name) {
+    return 'Options for $name';
+  }
+
+  @override
+  String partnerStatus(String name, String status) {
+    return '$name: $status';
+  }
+
+  @override
   String get removePartner => 'Remove partner';
 
   @override

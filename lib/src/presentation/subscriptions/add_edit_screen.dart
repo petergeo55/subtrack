@@ -39,6 +39,7 @@ class AddEditScreen extends ConsumerStatefulWidget {
 
 class _AddEditScreenState extends ConsumerState<AddEditScreen> {
   final _formKey = GlobalKey<FormState>();
+  Locale? _formLocale;
   final _nameFocus = FocusNode();
   late final TextEditingController _name;
   late final TextEditingController _amount;
@@ -118,6 +119,23 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
     _remindDays = List.of(e?.remindDaysBefore ?? settings.defaultReminderDays);
     _remindSameDay = e?.remindSameDay ?? settings.defaultRemindSameDay;
     _initial = _values;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final locale = Localizations.localeOf(context);
+    final form = _formKey.currentState;
+    if (_formLocale != locale && form != null) {
+      // Validators capture the new translations during the next build.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!form.mounted) return;
+        for (final field in form.fields) {
+          if (field.hasError) field.validate();
+        }
+      });
+    }
+    _formLocale = locale;
   }
 
   @override
@@ -356,7 +374,11 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
                 final option = options.elementAt(i);
                 return ListTile(
                   dense: true,
-                  title: Text(option.name),
+                  title: Text(
+                    option.name,
+                    textDirection: nameDirection(option.name),
+                    textAlign: startAlign(context),
+                  ),
                   onTap: () => onSelected(option),
                 );
               },
@@ -367,6 +389,10 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
       fieldViewBuilder: (context, controller, focusNode, onSubmit) {
         return TextFormField(
           controller: controller,
+          textDirection: controller.text.isEmpty
+              ? null
+              : nameDirection(controller.text),
+          textAlign: startAlign(context),
           focusNode: focusNode,
           textInputAction: TextInputAction.next,
           // DB column is withLength(1..120); cap here so a long name can never
@@ -568,14 +594,22 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
               ActionChip(
                 avatar: premium.canUseCustomIcons
                     ? const Text('😀')
-                    : const Icon(Icons.lock_outline, size: 16),
+                    : Icon(
+                        Icons.lock_outline,
+                        size: 16,
+                        semanticLabel: l10n.premiumLocked,
+                      ),
                 label: Text(l10n.emojiLabel),
                 onPressed: () => requirePremium(_pickEmoji),
               ),
               ActionChip(
                 avatar: premium.canUseCustomIcons
                     ? const Icon(Icons.image_outlined, size: 16)
-                    : const Icon(Icons.lock_outline, size: 16),
+                    : Icon(
+                        Icons.lock_outline,
+                        size: 16,
+                        semanticLabel: l10n.premiumLocked,
+                      ),
                 label: Text(l10n.photoLabel),
                 onPressed: () => requirePremium(_pickImage),
               ),
@@ -666,19 +700,27 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
               ),
               const SizedBox(height: 12),
               Flexible(
-                child: GridView.count(
-                  shrinkWrap: true,
-                  crossAxisCount: 8,
-                  children: [
-                    for (final e in _emojiChoices)
-                      InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => Navigator.of(sheetContext).pop(e),
-                        child: Center(
-                          child: Text(e, style: const TextStyle(fontSize: 26)),
+                child: LayoutBuilder(
+                  builder: (context, constraints) => GridView.count(
+                    shrinkWrap: true,
+                    crossAxisCount:
+                        (constraints.maxWidth ~/ kMinInteractiveDimension)
+                            .clamp(1, 8),
+                    children: [
+                      for (final e in _emojiChoices)
+                        InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => Navigator.of(sheetContext).pop(e),
+                          child: Center(
+                            child: Text(
+                              e,
+                              style: const TextStyle(fontSize: 26),
+                              textScaler: TextScaler.noScaling,
+                            ),
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -774,9 +816,15 @@ class _AddEditScreenState extends ConsumerState<AddEditScreen> {
     if (_saving) return;
     final invalid = _formKey.currentState!.validateGranularly();
     if (invalid.isNotEmpty) {
-      // The first bad field may be a screen above the button.
+      // Custom days can register after Notes even though it is above it.
+      double top(FormFieldState<Object?> field) {
+        final box = field.context.findRenderObject()! as RenderBox;
+        return box.localToGlobal(Offset.zero).dy;
+      }
+
+      final first = invalid.reduce((a, b) => top(a) <= top(b) ? a : b);
       await Scrollable.ensureVisible(
-        invalid.first.context,
+        first.context,
         alignment: 0.2,
         duration: const Duration(milliseconds: 300),
       );

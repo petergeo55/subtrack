@@ -169,7 +169,16 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String cycleEveryNDays(int days) {
-    return 'كل $days يوم';
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: 'كل $days يوم',
+      many: 'كل $days يوماً',
+      few: 'كل $days أيام',
+      two: 'كل يومين',
+      one: 'كل يوم',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -665,7 +674,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get purchaseWaiting =>
-      'الدفع لا يزال معلّقًا. سيتم تفعيل Premium عندما يؤكده Google Play.';
+      'الدفع لا يزال معلّقًا. سيتم تفعيل بريميوم عندما يؤكده Google Play.';
 
   @override
   String get purchasePending => 'الشراء قيد المعالجة...';
@@ -713,6 +722,16 @@ class AppLocalizationsAr extends AppLocalizations {
       one: 'حصة واحدة غير مدفوعة',
     );
     return '$_temp0';
+  }
+
+  @override
+  String partnerOptions(String name) {
+    return 'خيارات ⁨$name⁩';
+  }
+
+  @override
+  String partnerStatus(String name, String status) {
+    return '⁨$name⁩: $status';
   }
 
   @override

@@ -4,12 +4,18 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="12dp"
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp"
     android:background="@drawable/widget_background">
 
     <TextView
         android:id="@+id/widget_title"
-        android:layout_width="wrap_content"
+        android:maxLines="1"
+        android:layout_width="match_parent"
+        android:textAlignment="textStart"
+        android:includeFontPadding="false"
         android:layout_height="wrap_content"
         android:text="Subtrack"
         android:textColor="#C3C0FF"
@@ -19,7 +25,10 @@
     <TextView
         android:id="@+id/widget_total"
         android:layout_width="match_parent"
-        android:layout_height="32dp"
+        android:textAlignment="textStart"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
         android:maxLines="1"
         android:autoSizeTextType="uniform"
         android:autoSizeMinTextSize="10sp"
@@ -33,7 +42,9 @@
 
     <TextView
         android:id="@+id/widget_next"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
+        android:textAlignment="textStart"
+        android:includeFontPadding="false"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:text=""

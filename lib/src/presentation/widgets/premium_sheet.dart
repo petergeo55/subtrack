@@ -90,6 +90,7 @@ class _PremiumSheet extends ConsumerWidget {
           const SizedBox(height: 24),
           if (premium.isPremium)
             Card(
+              color: scheme.surfaceContainerHigh,
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Row(
@@ -106,14 +107,19 @@ class _PremiumSheet extends ConsumerWidget {
             if (premium.paymentWaiting)
               Text(l10n.purchaseWaiting, textAlign: TextAlign.center)
             else if (premium.purchasePending)
-              const Center(
+              Center(
                 child: Padding(
-                  padding: EdgeInsets.all(12),
-                  child: CircularProgressIndicator(),
+                  padding: const EdgeInsets.all(12),
+                  child: CircularProgressIndicator(
+                    semanticsLabel: l10n.purchasePending,
+                  ),
                 ),
               )
             else
               FilledButton(
+                style: FilledButton.styleFrom(
+                  disabledForegroundColor: scheme.onSurfaceVariant,
+                ),
                 onPressed: premium.storeAvailable && premium.product != null
                     ? () {
                         Haptics.success();
@@ -124,6 +130,7 @@ class _PremiumSheet extends ConsumerWidget {
                   premium.product != null
                       ? l10n.buyPremiumFor(premium.product!.price)
                       : l10n.storeUnavailable,
+                  textAlign: TextAlign.center,
                 ),
               ),
             TextButton(
@@ -135,7 +142,9 @@ class _PremiumSheet extends ConsumerWidget {
             if (premium.lastError case final message?)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Text(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
                   switch (message) {
                     BillingMessage.purchaseFailed => l10n.purchaseFailed,
                     BillingMessage.restoreNothing => l10n.restoreNothing,
@@ -145,6 +154,7 @@ class _PremiumSheet extends ConsumerWidget {
                     context,
                   ).textTheme.bodySmall?.copyWith(color: scheme.error),
                   textAlign: TextAlign.center,
+                ),
                 ),
               ),
           ],

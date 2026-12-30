@@ -66,7 +66,8 @@ class ServiceAvatar extends StatelessWidget {
       inner = _monogram(entry, color);
     }
 
-    return Semantics(label: name, child: inner);
+    // The name is always written beside the avatar.
+    return ExcludeSemantics(child: inner);
   }
 
   Widget _monogram(CatalogEntry? entry, Color color) {

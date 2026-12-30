@@ -61,6 +61,16 @@ void main() {
     expect([keep, other, recent].every((f) => f.existsSync()), isTrue);
   });
 
+  test('launcher widget leaves space for the last line at 115% text', () {
+    final xml = File('android/app/src/main/res/layout/subtrack_widget.xml')
+        .readAsStringSync();
+    // Launchers can allocate less than minHeight. The total must yield space
+    // to the two wrap-content labels when their font grows.
+    expect(xml, contains('android:layout_weight="1"'));
+    expect(xml, contains('android:layout_height="0dp"'));
+    expect('android:textAlignment="textStart"'.allMatches(xml), hasLength(3));
+  });
+
   test('Android widget has room for three lines and supports RTL', () {
     final root = Directory('android/app/src/main');
     String xml(String path) =>

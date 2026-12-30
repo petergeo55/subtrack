@@ -1,3 +1,5 @@
+import 'package:subtrack/src/core/utils/money.dart';
+import 'package:subtrack/src/core/theme/app_theme.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:subtrack/src/core/l10n_ext.dart';
@@ -5,6 +7,7 @@ import 'package:subtrack/src/presentation/calendar/calendar_screen.dart';
 import 'package:subtrack/src/presentation/lock/lock_gate.dart';
 import 'package:subtrack/src/presentation/subscriptions/add_edit_screen.dart';
 import 'package:subtrack/src/presentation/subscriptions/details_screen.dart';
+import 'package:subtrack/src/presentation/widgets/premium_sheet.dart';
 import 'package:subtrack/src/presentation/widgets/common.dart';
 import 'package:subtrack/src/presentation/insights/insights_screen.dart';
 
@@ -80,6 +83,7 @@ void main() {
     bool trial = false,
     String? launch,
     bool denied = false,
+    bool premium = true,
     bool onboarding = false,
     bool settle = true,
     Stream<List<Subscription>>? stream,
@@ -141,7 +145,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       'onboardingDone': !onboarding,
       'displayCurrency': 'EGP',
-      'isPremium': true,
+      'isPremium': premium,
     });
     final prefs = await SharedPreferences.getInstance();
     final db = AppDatabase.forTesting(
@@ -605,6 +609,441 @@ void main() {
       expect(tester.getCenter(title).dx, moreOrLessEquals(195, epsilon: 1));
     }
   });
+
+  double contrast(Color ink, Color background) {
+    final a = Color.alphaBlend(ink, background).computeLuminance() + .05;
+    final b = background.computeLuminance() + .05;
+    return a > b ? a / b : b / a;
+  }
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('unavailable store message remains legible in $mode', (
+      tester,
+    ) async {
+      _screen(tester, const Size(360, 800));
+      await start(tester, premium: false);
+      await change(tester, (s) => s.copyWith(themeMode: mode));
+      showPremiumSheet(
+        tester.element(find.byIcon(Icons.calendar_month_outlined)),
+      );
+      await tester.pumpAndSettle();
+      final button = find.byType(FilledButton);
+      final context = tester.element(button);
+      final label = find.text(context.l10n.storeUnavailable);
+      final ink = DefaultTextStyle.of(tester.element(label)).style.color!;
+      final fill = tester
+          .widget<Material>(
+            find.descendant(of: button, matching: find.byType(Material)).first,
+          )
+          .color!;
+      final sheet = Theme.of(context).bottomSheetTheme.backgroundColor!;
+      expect(
+        contrast(ink, Color.alphaBlend(fill, sheet)),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(tester.widget<Text>(label).textAlign, TextAlign.center);
+    });
+  }
+
+  for (final label in ['Skip', 'Next']) {
+    testWidgets('dark onboarding contrast for $label', (tester) async {
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      await start(tester, onboarding: true);
+      final context = tester.element(find.text(label));
+      final ink = DefaultTextStyle.of(context).style.color!;
+      final fill = context.findAncestorWidgetOfExactType<Material>()!.color!;
+      expect(
+        contrast(
+          ink,
+          Color.alphaBlend(fill, Theme.of(context).scaffoldBackgroundColor),
+        ),
+        greaterThanOrEqualTo(4.5),
+      );
+    });
+  }
+
+  testWidgets('dark selected navigation label contrasts with its background', (
+    tester,
+  ) async {
+    await start(tester);
+    await change(tester, (s) => s.copyWith(themeMode: ThemeMode.dark));
+    final nav = Theme.of(
+      tester.element(find.byType(NavigationBar)),
+    ).navigationBarTheme;
+    final ink = nav.labelTextStyle!.resolve({WidgetState.selected})!.color!;
+    expect(contrast(ink, nav.backgroundColor!), greaterThanOrEqualTo(4.5));
+  });
+
+  testWidgets('dark edit labels contrast with the card', (tester) async {
+    await start(tester);
+    await change(tester, (s) => s.copyWith(themeMode: ThemeMode.dark));
+    AddEditScreen.push(
+      tester.element(find.byIcon(Icons.calendar_month_outlined)),
+      existing: (await repo.getAll()).single,
+    );
+    await tester.pumpAndSettle();
+    final theme = Theme.of(tester.element(find.byType(AddEditScreen)));
+    expect(
+      contrast(
+        theme.inputDecorationTheme.floatingLabelStyle!.color!,
+        theme.cardTheme.color!,
+      ),
+      greaterThanOrEqualTo(4.5),
+    );
+  });
+
+  for (final limit in [24000, 14000]) {
+    testWidgets('budget fill is distinct from the track at $limit', (
+      tester,
+    ) async {
+      await start(tester, rate: 1);
+      await change(tester, (s) => s.copyWith(monthlyBudgetMinor: limit));
+      final bar = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator).first,
+      );
+      expect(
+        contrast(bar.color!, bar.backgroundColor!),
+        greaterThanOrEqualTo(3),
+      );
+    });
+  }
+
+  Future<void> showAllSubscriptions(WidgetTester tester) async {
+    await tester.tap(find.byIcon(Icons.receipt_long_outlined).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.tune));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(CheckedPopupMenuItem<void>, 'All'));
+    await tester.pumpAndSettle();
+  }
+
+  for (final status in [SubStatus.paused, SubStatus.archived]) {
+    testWidgets('$status card keeps its text at full contrast', (tester) async {
+      await start(tester);
+      await repo.update((await repo.getAll()).single.copyWith(status: status));
+      await showAllSubscriptions(tester);
+      final name = find.text('Private service');
+      expect(name, findsOneWidget);
+      expect(
+        find.ancestor(
+          of: name,
+          matching: find.byWidgetPredicate(
+            (w) => w is Opacity && w.opacity < 1,
+          ),
+        ),
+        findsNothing,
+      );
+    });
+  }
+
+  Future<void> openDetails(WidgetTester tester) async {
+    DetailsScreen.push(
+      tester.element(find.byIcon(Icons.calendar_month_outlined)),
+      1,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('partner errors follow the invalid field', (tester) async {
+    _screen(tester, const Size(390, 1800));
+    await start(tester);
+    await openDetails(tester);
+    await tester.tap(find.text('Add partner'));
+    await tester.pumpAndSettle();
+    final fields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    Future<void> submit(
+      String name,
+      String? nameError,
+      String? amountError,
+    ) async {
+      await tester.enterText(fields.first, name);
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(fields.first).decoration!.errorText,
+        nameError,
+      );
+      expect(
+        tester.widget<TextField>(fields.last).decoration!.errorText,
+        amountError,
+      );
+    }
+
+    await submit('  ', 'Enter a partner name', null);
+    await submit('Ali+', null, 'Enter a valid amount');
+    final l10n = tester.element(fields.first).l10n;
+    await submit('\u{1f600}' * 31, l10n.textTooLong(60), null);
+  });
+
+  testWidgets('partner ending in a plus stays LTR on the right in Arabic', (
+    tester,
+  ) async {
+    _screen(tester, const Size(360, 1800));
+    await start(tester);
+    await repo.addPartner(
+      Partner(
+        id: 0,
+        subscriptionId: 1,
+        name: 'Ali+',
+        shareMinor: 500,
+        createdAt: today,
+      ),
+    );
+    await change(tester, (s) => s.copyWith(localeOverride: 'ar'));
+    await openDetails(tester);
+    final name = tester.widget<Text>(find.text('Ali+'));
+    expect(name.textDirection, TextDirection.ltr);
+    expect(name.textAlign, TextAlign.right);
+  });
+
+  for (final status in [SubStatus.paused, SubStatus.archived]) {
+    testWidgets('inactive trial shows the cycle for $status', (tester) async {
+      await start(tester, trial: true);
+      await showAllSubscriptions(tester);
+      final badges = find.descendant(
+        of: find.byType(StatusChip),
+        matching: find.byType(Text),
+      );
+      expect(tester.widget<Text>(badges).data, 'Trial');
+      await repo.update((await repo.getAll()).single.copyWith(status: status));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(badges).data, 'Monthly');
+    });
+  }
+
+  testWidgets('active Premium card contrasts with the dark sheet', (
+    tester,
+  ) async {
+    _screen(tester, const Size(360, 800));
+    await start(tester);
+    await change(tester, (s) => s.copyWith(themeMode: ThemeMode.dark));
+    showPremiumSheet(
+      tester.element(find.byIcon(Icons.calendar_month_outlined)),
+    );
+    await tester.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    final theme = Theme.of(tester.element(sheet));
+    final card = tester.widget<Card>(
+      find.descendant(of: sheet, matching: find.byType(Card)),
+    );
+    expect(
+      card.color ?? theme.cardTheme.color,
+      isNot(theme.bottomSheetTheme.backgroundColor),
+    );
+  });
+
+  testWidgets('emoji picker has 48 dp targets at 360 dp', (tester) async {
+    _screen(tester, const Size(360, 800));
+    await start(tester);
+    AddEditScreen.push(
+      tester.element(find.byIcon(Icons.calendar_month_outlined)),
+      existing: (await repo.getAll()).single,
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Emoji'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Emoji'));
+    await tester.pumpAndSettle();
+    final tile = find
+        .descendant(of: find.byType(GridView), matching: find.byType(InkWell))
+        .first;
+    expect(
+      tester.getSize(tile).shortestSide,
+      greaterThanOrEqualTo(kMinInteractiveDimension),
+    );
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  testWidgets('custom days scroll into view before an invalid note', (
+    tester,
+  ) async {
+    _screen(tester, const Size(360, 800));
+    await start(tester);
+    AddEditScreen.push(
+      tester.element(find.byIcon(Icons.calendar_month_outlined)),
+      existing: (await repo.getAll()).single,
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Notes (Optional)'),
+      'n' * 2001,
+    );
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    for (final label in ['Custom', 'Save Subscription']) {
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+    final error = find.text('Enter days between 1 and 999');
+    expect(tester.getRect(error).top, inInclusiveRange(80, 500));
+  });
+
+  testWidgets('visible partner error follows a language change', (
+    tester,
+  ) async {
+    _screen(tester, const Size(390, 1800));
+    await start(tester);
+    await openDetails(tester);
+    await tester.tap(find.text('Add partner'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a partner name'), findsOneWidget);
+    await change(tester, (s) => s.copyWith(localeOverride: 'ar'));
+    final ar = lookupAppLocalizations(const Locale('ar'));
+    expect(find.text(ar.partnerNameRequired), findsOneWidget);
+  });
+
+  testWidgets(
+    'visible edit errors follow a language change without losing input',
+    (tester) async {
+      _screen(tester, const Size(360, 800));
+      await start(tester);
+      AddEditScreen.push(
+        tester.element(find.byIcon(Icons.calendar_month_outlined)),
+        existing: (await repo.getAll()).single,
+      );
+      await tester.pumpAndSettle();
+      final note = 'x' * 2001;
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Notes (Optional)'),
+        note,
+      );
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      final save = find.text('Save Subscription');
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(lookupAppLocalizations(const Locale('en')).textTooLong(2000)),
+        findsOneWidget,
+      );
+      await change(tester, (s) => s.copyWith(localeOverride: 'ar'));
+      expect(find.text(note), findsOneWidget);
+      expect(
+        find.text(lookupAppLocalizations(const Locale('ar')).textTooLong(2000)),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('Arabic partner input keeps a Latin name and plus together', (
+    tester,
+  ) async {
+    _screen(tester, const Size(390, 1800));
+    await start(tester);
+    await change(tester, (s) => s.copyWith(localeOverride: 'ar'));
+    await openDetails(tester);
+    await tester.tap(find.byIcon(Icons.person_add_outlined));
+    await tester.pumpAndSettle();
+    final name = find
+        .descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(EditableText),
+        )
+        .first;
+    await tester.enterText(name, 'Ali+');
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(name).textDirection, TextDirection.ltr);
+    expect(tester.widget<EditableText>(name).textAlign, TextAlign.right);
+    await tester.enterText(name, '\u0639\u0644\u064a');
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(name).textDirection, TextDirection.rtl);
+  });
+
+  for (final suggestion in [false, true]) {
+    testWidgets(
+      suggestion
+          ? 'Arabic suggestion keeps OSN+ intact'
+          : 'Arabic service input keeps OSN+ intact',
+      (tester) async {
+        await start(tester);
+        await change(tester, (s) => s.copyWith(localeOverride: 'ar'));
+        AddEditScreen.push(
+          tester.element(find.byIcon(Icons.calendar_month_outlined)),
+          existing: (await repo.getAll()).single.copyWith(name: 'OSN+'),
+        );
+        await tester.pumpAndSettle();
+        final input = find.byType(EditableText).first;
+        if (suggestion) {
+          await tester.enterText(input, 'OSN');
+          await tester.pumpAndSettle();
+          final option = tester.widget<Text>(find.text('OSN+'));
+          expect(option.textDirection, TextDirection.ltr);
+          expect(option.textAlign, TextAlign.right);
+        } else {
+          expect(
+            tester.widget<EditableText>(input).textDirection,
+            TextDirection.ltr,
+          );
+          expect(tester.widget<EditableText>(input).textAlign, TextAlign.right);
+          await tester.enterText(input, '\u0639\u0644\u064a');
+          await tester.pumpAndSettle();
+          expect(
+            tester.widget<EditableText>(input).textDirection,
+            TextDirection.rtl,
+          );
+        }
+      },
+    );
+  }
+
+  testWidgets('partner menus align and the dark action is readable', (
+    tester,
+  ) async {
+    _screen(tester, const Size(390, 1800));
+    await start(tester);
+    await change(tester, (s) => s.copyWith(themeMode: ThemeMode.dark));
+    for (final name in ['Alex', 'Sam']) {
+      await repo.addPartner(
+        Partner(
+          id: 0,
+          subscriptionId: 1,
+          name: name,
+          shareMinor: 500,
+          createdAt: today,
+        ),
+      );
+    }
+    DetailsScreen.push(
+      tester.element(find.byIcon(Icons.calendar_month_outlined)),
+      1,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Not paid yet').first);
+    await tester.pumpAndSettle();
+    final context = tester.element(find.text('Add partner'));
+    expect(
+      contrast(
+        DefaultTextStyle.of(context).style.color!,
+        Theme.of(context).cardTheme.color!,
+      ),
+      greaterThanOrEqualTo(4.5),
+    );
+    final menus = find.byIcon(Icons.more_vert);
+    expect(tester.getCenter(menus.first).dx, tester.getCenter(menus.last).dx);
+  });
+
+  testWidgets(
+    'Arabic widget starts the next line on the right for Latin names',
+    (tester) async {
+      await start(tester);
+      await change(tester, (s) => s.copyWith(localeOverride: 'ar'));
+      final snapshot = jsonDecode(widget['snapshot'] as String) as Map;
+      final first = (snapshot['renewals'] as Map).values.first as String;
+      expect(first, allOf(startsWith('\u200f'), endsWith('\u2068Private service\u2069')));
+    },
+  );
 
   testWidgets('onboarding button sits at the row end', (tester) async {
     _screen(tester, const Size(390, 800));
@@ -1111,4 +1550,135 @@ void main() {
       expect(find.text(l10n.exportFailed), findsOneWidget);
     });
   }
+
+  testWidgets('partner chip and menu name the partner', (tester) async {
+    final handle = tester.ensureSemantics();
+    _screen(tester, const Size(390, 1800));
+    await start(tester);
+    await repo.addPartner(
+      Partner(
+        id: 0,
+        subscriptionId: 1,
+        name: 'Sam',
+        shareMinor: 500,
+        createdAt: today,
+      ),
+    );
+    await openDetails(tester);
+    expect(find.bySemanticsLabel(RegExp('Sam: Not paid yet')), findsOneWidget);
+    expect(find.byTooltip('Options for Sam'), findsOneWidget);
+    handle.dispose();
+  });
+
+  testWidgets('each budget amount is isolated for Arabic with EGP', (
+    tester,
+  ) async {
+    await start(tester, rate: 1);
+    await change(
+      tester,
+      (s) => s.copyWith(localeOverride: 'ar', monthlyBudgetMinor: 15000),
+    );
+    expect(
+      find.textContaining(RegExp('^\u2068[^/]+\u2069 / \u2068[^/]+\u2069\$')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a fraction of a piastre is not over budget', (tester) async {
+    await start(tester, rate: 1.00001);
+    await change(tester, (s) => s.copyWith(monthlyBudgetMinor: 12345));
+    expect(find.textContaining('Over budget'), findsNothing);
+    expect(find.textContaining('left this month'), findsOneWidget);
+  });
+
+  testWidgets('a long price stays on one line on a small phone', (tester) async {
+    _screen(tester, const Size(360, 800));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.15;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await start(tester);
+    await showAllSubscriptions(tester);
+    final price = find.text(Money.format(12345, 'USD'));
+    expect(tester.getSize(price).height, lessThan(45));
+  });
+
+  test('dark field borders reach 3 to 1 on cards and sheets', () {
+    final theme = AppTheme.dark();
+    final border =
+        theme.inputDecorationTheme.enabledBorder! as OutlineInputBorder;
+    final focused =
+        theme.inputDecorationTheme.focusedBorder! as OutlineInputBorder;
+    final scheme = theme.colorScheme;
+    for (final fill in [
+      scheme.surfaceContainer,
+      scheme.surfaceContainerHigh,
+    ]) {
+      final a = border.borderSide.color.computeLuminance() + .05;
+      expect(a / (fill.computeLuminance() + .05), greaterThanOrEqualTo(3));
+    }
+    expect(focused.borderSide.color, isNot(border.borderSide.color));
+    expect(theme.inputDecorationTheme.errorMaxLines, 2);
+  });
+
+  testWidgets('suggestion and typed name keep a trailing plus', (tester) async {
+    await start(tester);
+    await change(tester, (s) => s.copyWith(localeOverride: 'ar'));
+    Navigator.of(
+      tester.element(find.byIcon(Icons.calendar_month_outlined)),
+    ).push(MaterialPageRoute<void>(builder: (_) => const AddEditScreen()));
+    await tester.pumpAndSettle();
+    final field = find
+        .descendant(
+          of: find.byType(AddEditScreen),
+          matching: find.byType(TextField),
+        )
+        .first;
+    await tester.enterText(field, 'OSN+');
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).textDirection, TextDirection.ltr);
+    expect(tester.widget<TextField>(field).textAlign, TextAlign.right);
+  });
+
+  testWidgets('dark tonal Edit button keeps its own fill', (tester) async {
+    _screen(tester, const Size(390, 1800));
+    await start(tester);
+    await change(tester, (s) => s.copyWith(themeMode: ThemeMode.dark));
+    await openDetails(tester);
+    final material = tester.widget<Material>(
+      find
+          .ancestor(of: find.byIcon(Icons.edit_outlined), matching: find.byType(Material))
+          .first,
+    );
+    expect(material.color, AppTheme.dark().colorScheme.secondaryContainer);
+  });
+
+  testWidgets('Arabic custom cycle uses the right day form', (tester) async {
+    final ar = lookupAppLocalizations(const Locale('ar'));
+    expect(ar.cycleEveryNDays(2), 'كل يومين');
+    expect(ar.cycleEveryNDays(3), 'كل 3 أيام');
+    expect(ar.cycleEveryNDays(15), 'كل 15 يوماً');
+  });
+
+  testWidgets('near the limit changes the icon, not only the colour', (
+    tester,
+  ) async {
+    await start(tester, rate: 1);
+    await change(tester, (s) => s.copyWith(monthlyBudgetMinor: 14000));
+    expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
+  });
+
+  testWidgets('service avatar stays silent for a screen reader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await start(tester);
+    await showAllSubscriptions(tester);
+    expect(
+      find.descendant(
+        of: find.byType(ServiceAvatar),
+        matching: find.byType(ExcludeSemantics),
+      ),
+      findsWidgets,
+    );
+    handle.dispose();
+  });
 }
